@@ -1,0 +1,6 @@
+{
+  "name": "Brainrot Clicker",
+  "description": "3D Android-first idle clicker game foundation built with Three.js, modular gameplay systems, and data-driven content.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

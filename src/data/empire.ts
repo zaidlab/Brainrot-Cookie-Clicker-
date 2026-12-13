@@ -1,0 +1,193 @@
+import type {
+  BakeryLogoDefinition,
+  BakeryThemeDefinition,
+  HQUpgradeDefinition,
+  TownPlotDefinition,
+} from './empireSchemas';
+
+export const BAKERY_LOGOS: readonly BakeryLogoDefinition[] = [
+  {id: 'golden_cookie', label: 'Classic Chip'},
+  {id: 'crown_whisk', label: 'Royal Whisk'},
+  {id: 'oven_flame', label: 'Blaze Oven'},
+  {id: 'donut_blimp', label: 'Snack Blimp'},
+  {id: 'crumb_gremlin', label: 'Crumb Gremlin'},
+  {id: 'sugar_star', label: 'Aura Star'},
+];
+
+export const BAKERY_THEMES: readonly BakeryThemeDefinition[] = [
+  {
+    id: 'strawberry_glaze',
+    name: 'Strawberry Glaze',
+    headerBg: '#B82540',
+    headerText: '#FFF8EB',
+    badgeBg: '#FFE0E6',
+    badgeText: '#6E1426',
+    accentHex: '#CC2E4B',
+  },
+  {
+    id: 'honey_butter',
+    name: 'Honey Butter',
+    headerBg: '#8A4F00',
+    headerText: '#FFF8EB',
+    badgeBg: '#FFF0B8',
+    badgeText: '#3B2114',
+    accentHex: '#C47100',
+  },
+  {
+    id: 'mint_cream',
+    name: 'Mint Cream',
+    headerBg: '#0B6B44',
+    headerText: '#FFF8EB',
+    badgeBg: '#D6F7E8',
+    badgeText: '#0A4A30',
+    accentHex: '#0F8052',
+  },
+  {
+    id: 'berry_royale',
+    name: 'Berry Royale',
+    headerBg: '#5A318C',
+    headerText: '#FFF8EB',
+    badgeBg: '#EDE4FF',
+    badgeText: '#341959',
+    accentHex: '#6D3FA6',
+  },
+];
+
+export const BAKERY_THEME_BY_ID: Readonly<Record<string, BakeryThemeDefinition>> =
+  Object.fromEntries(BAKERY_THEMES.map((t) => [t.id, t]));
+
+export const HQ_UPGRADE_DEFINITIONS: readonly HQUpgradeDefinition[] = [
+  {
+    id: 'hq_chalkboard_menu',
+    name: 'Chalkboard Menu',
+    description: '+35% cookie retail sale price at HQ counter.',
+    cashCost: 25,
+    upkeepPerSec: 0.08,
+    effectType: 'retail_price_multiplier',
+    effectValue: 1.35,
+  },
+  {
+    id: 'hq_tip_jar',
+    name: 'Sigma Tip Jar',
+    description: '+$1.50 extra walk-in cash on every giant cookie tap.',
+    cashCost: 60,
+    upkeepPerSec: 0.1,
+    effectType: 'tap_cash_bonus',
+    effectValue: 1.5,
+  },
+  {
+    id: 'hq_neon_sign',
+    name: 'Neon Cookie Sign',
+    description: '+15% bakery reputation bonus to all Cash sales.',
+    cashCost: 140,
+    upkeepPerSec: 0.25,
+    effectType: 'reputation_bonus',
+    effectValue: 0.15,
+  },
+  {
+    id: 'hq_espresso_counter',
+    name: 'Espresso & Crumb Bar',
+    description: '+50% cookie retail price and +10% global cookie output.',
+    cashCost: 350,
+    upkeepPerSec: 0.55,
+    effectType: 'retail_price_multiplier',
+    effectValue: 1.5,
+  },
+  {
+    id: 'hq_solar_oven_roof',
+    name: 'Candy Solar Roof',
+    description: 'Cuts HQ utility & oven energy costs by 35%.',
+    cashCost: 650,
+    upkeepPerSec: 0.15,
+    effectType: 'utility_discount',
+    effectValue: 0.35,
+  },
+  {
+    id: 'hq_viral_packaging',
+    name: 'Viral Foil Boxes',
+    description: '+20% global cookie CPS & tap synergy across the bakery.',
+    cashCost: 1_200,
+    upkeepPerSec: 0.9,
+    effectType: 'cookie_synergy_multiplier',
+    effectValue: 1.2,
+  },
+  {
+    id: 'hq_express_register',
+    name: 'Turbo Cash Register',
+    description: '+$8.00 walk-in cash per giant cookie tap.',
+    cashCost: 2_600,
+    upkeepPerSec: 1.2,
+    effectType: 'tap_cash_bonus',
+    effectValue: 8,
+  },
+  {
+    id: 'hq_flagship_kitchen',
+    name: 'Flagship Test Kitchen',
+    description: '2x retail cookie sale price across your entire brand.',
+    cashCost: 6_500,
+    upkeepPerSec: 2.5,
+    effectType: 'retail_price_multiplier',
+    effectValue: 2.0,
+  },
+];
+
+export const HQ_UPGRADE_BY_ID: Readonly<Record<string, HQUpgradeDefinition>> =
+  Object.fromEntries(HQ_UPGRADE_DEFINITIONS.map((u) => [u.id, u]));
+
+export const TOWN_PLOT_DEFINITIONS: readonly TownPlotDefinition[] = [
+  {
+    id: 'plot_hq_plaza',
+    name: 'Sugar Square HQ',
+    district: 'Sunny Plaza',
+    type: 'hq',
+    description: 'Your original flagship bakery storefront and brand headquarters.',
+    estimatedCashCost: 0,
+    mapX: 50,
+    mapY: 46,
+    plannedStage: 'Active Now (Stage 1)',
+  },
+  {
+    id: 'plot_starter_factory',
+    name: 'Crumb Creek Factory',
+    district: 'Biscuit Row',
+    type: 'factory',
+    description: 'Tier 1 standalone cookie plant with twin convection ovens, batch storage, and quality control.',
+    estimatedCashCost: 1_200,
+    mapX: 22,
+    mapY: 32,
+    plannedStage: 'Tier 1 Factory · Available',
+  },
+  {
+    id: 'plot_butterblast_mill',
+    name: 'Butterblast Mill',
+    district: 'Caramel Docks',
+    type: 'factory',
+    description: 'Tier 2 multi-belt bakehouse unlocking predictive auto-maintenance and deeper QC tracks.',
+    estimatedCashCost: 12_500,
+    mapX: 78,
+    mapY: 34,
+    plannedStage: 'Tier 2 Factory · Available',
+  },
+  {
+    id: 'plot_warehouse',
+    name: 'Sprinkle Depot Warehouse',
+    district: 'Freight Hills',
+    type: 'warehouse',
+    description: 'Bulk ingredient storage and wholesale delivery dispatch hub.',
+    estimatedCashCost: 65_000,
+    mapX: 28,
+    mapY: 72,
+    plannedStage: 'Upcoming Supply Expansion',
+  },
+  {
+    id: 'plot_mega_plant',
+    name: 'Ohio Giga-Oven Plant',
+    district: 'Industrial Valley',
+    type: 'factory',
+    description: 'Tier 3 automated megafactory with AI predictive maintenance and massive batch throughput.',
+    estimatedCashCost: 95_000,
+    mapX: 74,
+    mapY: 70,
+    plannedStage: 'Tier 3 Factory · Available',
+  },
+];

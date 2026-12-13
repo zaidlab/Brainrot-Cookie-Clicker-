@@ -1,0 +1,121 @@
+import type {AchievementDefinition} from './schemas';
+
+export const ACHIEVEMENT_DEFINITIONS: readonly AchievementDefinition[] = [
+  {
+    id: 'tap_1',
+    name: 'First Crumb',
+    description: 'Tap the giant cookie for the first time.',
+    category: 'clicks',
+    threshold: 1,
+  },
+  {
+    id: 'tap_50',
+    name: 'Thumb Warmup',
+    description: 'Tap the giant cookie 50 times.',
+    category: 'clicks',
+    threshold: 50,
+  },
+  {
+    id: 'tap_250',
+    name: 'Terminally Clicking',
+    description: 'Tap the giant cookie 250 times.',
+    category: 'clicks',
+    threshold: 250,
+  },
+  {
+    id: 'cookies_100',
+    name: 'Snack Run',
+    description: 'Bake 100 total cookies.',
+    category: 'cookies',
+    threshold: 100,
+  },
+  {
+    id: 'cookies_10k',
+    name: 'Fresh Batch Energy',
+    description: 'Bake 10,000 total cookies.',
+    category: 'cookies',
+    threshold: 10_000,
+  },
+  {
+    id: 'cookies_1m',
+    name: 'Millionaire Bakery',
+    description: 'Bake 1,000,000 total cookies.',
+    category: 'cookies',
+    threshold: 1_000_000,
+  },
+  {
+    id: 'cookies_100m',
+    name: 'Certified Cookie Mogul',
+    description: 'Bake 100,000,000 total cookies.',
+    category: 'cookies',
+    threshold: 100_000_000,
+  },
+  {
+    id: 'cps_10',
+    name: 'Passive Crumbs',
+    description: 'Reach 10 cookies per second.',
+    category: 'cps',
+    threshold: 10,
+  },
+  {
+    id: 'cps_500',
+    name: 'Oven Overdrive',
+    description: 'Reach 500 cookies per second.',
+    category: 'cps',
+    threshold: 500,
+  },
+  {
+    id: 'cps_10k',
+    name: 'Infinite Dough Flow',
+    description: 'Reach 10,000 cookies per second.',
+    category: 'cps',
+    threshold: 10_000,
+  },
+  {
+    id: 'building_cursor_1',
+    name: 'Hands-Free Scrolling',
+    description: 'Own 1 Doomscroll Cursor.',
+    category: 'buildings',
+    targetBuildingId: 'doomscroll_cursor',
+    threshold: 1,
+  },
+  {
+    id: 'building_grandma_1',
+    name: 'Respect Your Elders',
+    description: 'Own 1 Sigma Grandma.',
+    category: 'buildings',
+    targetBuildingId: 'sigma_grandma',
+    threshold: 1,
+  },
+  {
+    id: 'building_total_25',
+    name: 'Builder Mindset',
+    description: 'Own 25 total buildings in a single run.',
+    category: 'buildings',
+    threshold: 25,
+  },
+  {
+    id: 'golden_1',
+    name: 'Golden Reflex',
+    description: 'Tap your first Golden Cookie.',
+    category: 'golden',
+    threshold: 1,
+  },
+  {
+    id: 'golden_5',
+    name: 'Aura Hunter',
+    description: 'Tap 5 Golden Cookies.',
+    category: 'golden',
+    threshold: 5,
+  },
+  {
+    id: 'prestige_1',
+    name: 'Reborn in Butter',
+    description: 'Ascend for the first time.',
+    category: 'prestige',
+    threshold: 1,
+  },
+];
+
+export const ACHIEVEMENT_BY_ID: Readonly<Record<string, AchievementDefinition>> =
+  Object.fromEntries(ACHIEVEMENT_DEFINITIONS.map((item) => [item.id, item]));

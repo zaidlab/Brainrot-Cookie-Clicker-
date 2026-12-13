@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "CommunityQuote": {
+      "title": "Community Quote",
+      "description": "A moderated player-submitted humorous quote for the Brainrot Cookie Clicker community board and news ticker.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Plain-text humorous quote without HTML or links.",
+          "minLength": 6,
+          "maxLength": 140,
+          "pattern": "^[^<>]+$"
+        },
+        "normalizedHash": {
+          "type": "string",
+          "description": "Lowercase hexadecimal SHA-256 fingerprint of normalized quote text for duplicate detection.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Opaque Firebase Auth UID of the submitter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "attributionMode": {
+          "type": "string",
+          "description": "Whether the quote shows a public display name or posts anonymously.",
+          "enum": ["display_name", "anonymous"]
+        },
+        "publicAuthorName": {
+          "type": "string",
+          "description": "Public display/bakery name or Anonymous Baker. Never contains email or private PII.",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Moderation lifecycle status. Only approved quotes are publicly displayed.",
+          "enum": ["pending", "approved", "rejected", "removed"]
+        },
+        "reportCount": {
+          "type": "integer",
+          "description": "Number of verified player reports against this approved quote."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the quote was submitted."
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last moderation decision."
+        },
+        "reviewedByUid": {
+          "type": "string",
+          "description": "Admin UID who reviewed the quote.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rejectionReason": {
+          "type": "string",
+          "description": "Optional brief moderation note explaining rejection or removal.",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "text",
+        "normalizedHash",
+        "authorUid",
+        "attributionMode",
+        "publicAuthorName",
+        "status",
+        "reportCount",
+        "createdAt"
+      ]
+    },
+    "QuoteFingerprint": {
+      "title": "Quote Fingerprint",
+      "description": "Normalized SHA-256 lock document enforcing database-level duplicate quote prevention.",
+      "type": "object",
+      "properties": {
+        "quoteId": {
+          "type": "string",
+          "description": "Referenced community quote document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the submitter who created this fingerprint.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the fingerprint was claimed."
+        }
+      },
+      "required": ["quoteId", "authorUid", "createdAt"]
+    },
+    "SubmissionLimit": {
+      "title": "Submission Rate Limit",
+      "description": "Per-user server-time rate limit tracker enforcing cooldown and daily submission caps.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastSubmittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the user's most recent quote submission."
+        },
+        "windowStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the current 24-hour quota window began."
+        },
+        "dailyCount": {
+          "type": "integer",
+          "description": "Number of quotes submitted inside the current 24-hour window (1 to 5)."
+        }
+      },
+      "required": ["userId", "lastSubmittedAt", "windowStartedAt", "dailyCount"]
+    },
+    "QuoteReport": {
+      "title": "Quote Report",
+      "description": "A verified player report flagging an approved community quote for moderator review.",
+      "type": "object",
+      "properties": {
+        "quoteId": {
+          "type": "string",
+          "description": "ID of the reported approved quote.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reporting player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Structured report category.",
+          "enum": ["spam", "inappropriate", "pii", "off_topic"]
+        },
+        "details": {
+          "type": "string",
+          "description": "Optional brief context from the reporter.",
+          "maxLength": 120,
+          "pattern": "^[^<>]*$"
+        },
+        "status": {
+          "type": "string",
+          "description": "Whether the report is awaiting review or resolved.",
+          "enum": ["open", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was filed."
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when an admin resolved the report."
+        },
+        "resolvedByUid": {
+          "type": "string",
+          "description": "Admin UID who resolved the report.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["quoteId", "reporterUid", "reason", "status", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Trusted moderator grant document managed outside client writes.",
+      "type": "object",
+      "properties": {
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin role was granted."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note about the moderator role.",
+          "maxLength": 120
+        }
+      },
+      "required": ["grantedAt"]
+    }
+  },
+  "firestore": {
+    "/communityQuotes/{quoteId}": {
+      "schema": {"$ref": "#/entities/CommunityQuote"},
+      "description": "Moderated community quotes; only approved quotes are publicly readable."
+    },
+    "/quoteFingerprints/{quoteHash}": {
+      "schema": {"$ref": "#/entities/QuoteFingerprint"},
+      "description": "Unique normalized text hashes preventing duplicate quote submissions."
+    },
+    "/submissionLimits/{userId}": {
+      "schema": {"$ref": "#/entities/SubmissionLimit"},
+      "description": "Server-time rate limit state per authenticated submitter."
+    },
+    "/quoteReports/{reportId}": {
+      "schema": {"$ref": "#/entities/QuoteReport"},
+      "description": "Player reports against approved quotes, keyed deterministically by quoteId_reporterUid."
+    },
+    "/admins/{userId}": {
+      "schema": {"$ref": "#/entities/AdminRecord"},
+      "description": "Trusted admin role records readable only by the matching user or an existing admin."
+    }
+  }
+}

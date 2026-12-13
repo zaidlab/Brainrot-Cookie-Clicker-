@@ -1,0 +1,335 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'ibrazaid22@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasNoUnsafeMarkupOrLinks(str) {
+      return str is string &&
+        str.matches('^[^<>]+$') &&
+        !str.matches('(?i).*(https?://|www\\.|javascript:|data:).*');
+    }
+
+    function isValidPublicAuthorName(mode, name) {
+      return name is string &&
+        name.size() >= 2 &&
+        name.size() <= 24 &&
+        name.matches('^[a-zA-Z0-9 _\\-\'.!]+$') &&
+        (mode != 'anonymous' || name == 'Anonymous Baker');
+    }
+
+    function isValidQuoteShape(data) {
+      return data.text is string &&
+        data.text.size() >= 6 &&
+        data.text.size() <= 140 &&
+        hasNoUnsafeMarkupOrLinks(data.text) &&
+        data.normalizedHash is string &&
+        data.normalizedHash.size() >= 16 &&
+        data.normalizedHash.size() <= 64 &&
+        data.normalizedHash.matches('^[a-f0-9]+$') &&
+        data.authorUid is string &&
+        isValidId(data.authorUid) &&
+        data.attributionMode in ['display_name', 'anonymous'] &&
+        isValidPublicAuthorName(data.attributionMode, data.publicAuthorName) &&
+        data.status in ['pending', 'approved', 'rejected', 'removed'] &&
+        data.reportCount is int &&
+        data.reportCount >= 0 &&
+        data.reportCount <= 1000 &&
+        data.createdAt is timestamp &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        (!('reviewedByUid' in data) || (data.reviewedByUid is string && isValidId(data.reviewedByUid))) &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 120 && data.rejectionReason.matches('^[^<>]*$')));
+    }
+
+    function isValidCommunityQuoteCreate(data) {
+      return data.keys().hasAll([
+          'text',
+          'normalizedHash',
+          'authorUid',
+          'attributionMode',
+          'publicAuthorName',
+          'status',
+          'reportCount',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'text',
+          'normalizedHash',
+          'authorUid',
+          'attributionMode',
+          'publicAuthorName',
+          'status',
+          'reportCount',
+          'createdAt'
+        ]) &&
+        isValidQuoteShape(data) &&
+        data.authorUid == request.auth.uid &&
+        data.status == 'pending' &&
+        data.reportCount == 0 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidCommunityQuoteUpdate(data) {
+      return data.keys().hasAll([
+          'text',
+          'normalizedHash',
+          'authorUid',
+          'attributionMode',
+          'publicAuthorName',
+          'status',
+          'reportCount',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'text',
+          'normalizedHash',
+          'authorUid',
+          'attributionMode',
+          'publicAuthorName',
+          'status',
+          'reportCount',
+          'createdAt',
+          'reviewedAt',
+          'reviewedByUid',
+          'rejectionReason'
+        ]) &&
+        isValidQuoteShape(data);
+    }
+
+    function isValidQuoteFingerprint(data) {
+      return data.keys().hasAll(['quoteId', 'authorUid', 'createdAt']) &&
+        data.keys().hasOnly(['quoteId', 'authorUid', 'createdAt']) &&
+        data.quoteId is string &&
+        isValidId(data.quoteId) &&
+        data.authorUid is string &&
+        isValidId(data.authorUid) &&
+        data.authorUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidSubmissionLimit(data) {
+      return data.keys().hasAll(['userId', 'lastSubmittedAt', 'windowStartedAt', 'dailyCount']) &&
+        data.keys().hasOnly(['userId', 'lastSubmittedAt', 'windowStartedAt', 'dailyCount']) &&
+        data.userId is string &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.lastSubmittedAt is timestamp &&
+        data.windowStartedAt is timestamp &&
+        data.dailyCount is int &&
+        data.dailyCount >= 1 &&
+        data.dailyCount <= 5;
+    }
+
+    function isValidQuoteReportShape(data) {
+      return data.quoteId is string &&
+        isValidId(data.quoteId) &&
+        data.reporterUid is string &&
+        isValidId(data.reporterUid) &&
+        data.reason in ['spam', 'inappropriate', 'pii', 'off_topic'] &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 120 && data.details.matches('^[^<>]*$'))) &&
+        data.status in ['open', 'resolved'] &&
+        data.createdAt is timestamp &&
+        (!('resolvedAt' in data) || data.resolvedAt is timestamp) &&
+        (!('resolvedByUid' in data) || (data.resolvedByUid is string && isValidId(data.resolvedByUid)));
+    }
+
+    function isValidQuoteReportCreate(data) {
+      return data.keys().hasAll(['quoteId', 'reporterUid', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['quoteId', 'reporterUid', 'reason', 'details', 'status', 'createdAt']) &&
+        isValidQuoteReportShape(data) &&
+        data.reporterUid == request.auth.uid &&
+        data.status == 'open' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidQuoteReportUpdate(data) {
+      return data.keys().hasAll(['quoteId', 'reporterUid', 'reason', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['quoteId', 'reporterUid', 'reason', 'details', 'status', 'createdAt', 'resolvedAt', 'resolvedByUid']) &&
+        isValidQuoteReportShape(data);
+    }
+
+    match /communityQuotes/{quoteId} {
+      allow get: if isValidId(quoteId) && (
+        existing().status == 'approved' ||
+        isAdmin() ||
+        (isVerifiedUser() && existing().authorUid == request.auth.uid)
+      );
+
+      allow list: if existing().status == 'approved' ||
+        isAdmin() ||
+        (isVerifiedUser() && existing().authorUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(quoteId) &&
+        isValidCommunityQuoteCreate(incoming()) &&
+        existsAfter(/databases/$(database)/documents/quoteFingerprints/$(incoming().normalizedHash)) &&
+        getAfter(/databases/$(database)/documents/quoteFingerprints/$(incoming().normalizedHash)).data.quoteId == quoteId &&
+        existsAfter(/databases/$(database)/documents/submissionLimits/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/submissionLimits/$(request.auth.uid)).data.lastSubmittedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(quoteId) &&
+        isValidCommunityQuoteUpdate(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().text == existing().text &&
+        incoming().normalizedHash == existing().normalizedHash &&
+        incoming().attributionMode == existing().attributionMode &&
+        incoming().publicAuthorName == existing().publicAuthorName && (
+          // Action 1: Admin moderation (approve, reject, remove, clear reports)
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedByUid', 'rejectionReason', 'reportCount']) &&
+            incoming().reviewedAt == request.time &&
+            incoming().reviewedByUid == request.auth.uid
+          ) ||
+          // Action 2: Verified user single-use atomic report increment on an approved quote
+          (
+            existing().status == 'approved' &&
+            incoming().status == 'approved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reportCount']) &&
+            incoming().reportCount == existing().reportCount + 1 &&
+            !exists(/databases/$(database)/documents/quoteReports/$(quoteId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/quoteReports/$(quoteId + '_' + request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(quoteId) && (
+          isAdmin() ||
+          (existing().authorUid == request.auth.uid && existing().status == 'pending')
+        );
+    }
+
+    match /quoteFingerprints/{quoteHash} {
+      allow get: if isVerifiedUser() &&
+        isValidId(quoteHash) &&
+        (isAdmin() || existing().authorUid == request.auth.uid);
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(quoteHash) &&
+        isValidQuoteFingerprint(incoming()) &&
+        !exists(/databases/$(database)/documents/quoteFingerprints/$(quoteHash)) &&
+        existsAfter(/databases/$(database)/documents/communityQuotes/$(incoming().quoteId));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(quoteHash) && (
+          isAdmin() ||
+          (
+            existing().authorUid == request.auth.uid &&
+            !existsAfter(/databases/$(database)/documents/communityQuotes/$(existing().quoteId))
+          )
+        );
+    }
+
+    match /submissionLimits/{userId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidSubmissionLimit(incoming()) &&
+        incoming().dailyCount == 1 &&
+        incoming().lastSubmittedAt == request.time &&
+        incoming().windowStartedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidSubmissionLimit(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastSubmittedAt', 'dailyCount', 'windowStartedAt']) &&
+        incoming().lastSubmittedAt == request.time && (
+          isAdmin() || (
+            request.time >= existing().lastSubmittedAt + duration.value(60, 's') && (
+              (
+                request.time >= existing().windowStartedAt + duration.value(86400, 's') &&
+                incoming().windowStartedAt == request.time &&
+                incoming().dailyCount == 1
+              ) || (
+                incoming().windowStartedAt == existing().windowStartedAt &&
+                existing().dailyCount < 5 &&
+                incoming().dailyCount == existing().dailyCount + 1
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /quoteReports/{reportId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        (isAdmin() || existing().reporterUid == request.auth.uid);
+
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidQuoteReportCreate(incoming()) &&
+        reportId == incoming().quoteId + '_' + request.auth.uid &&
+        exists(/databases/$(database)/documents/communityQuotes/$(incoming().quoteId)) &&
+        get(/databases/$(database)/documents/communityQuotes/$(incoming().quoteId)).data.status == 'approved';
+
+      allow update: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidQuoteReportUpdate(incoming()) &&
+        incoming().quoteId == existing().quoteId &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedByUid']) &&
+        incoming().resolvedAt == request.time &&
+        incoming().resolvedByUid == request.auth.uid;
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list, create, update, delete: if false;
+    }
+  }
+}
