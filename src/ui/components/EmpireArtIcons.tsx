@@ -80,6 +80,29 @@ export function BakeryLogoSvg({
           <circle cx="24" cy="24" r="3.5" fill="#FFF8EB" stroke="#3B2114" strokeWidth="2" />
         </svg>
       );
+    case 'aura_crown':
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="#FFF2B2" stroke="#3B2114" strokeWidth="3" />
+          <ellipse cx="24" cy="14" rx="11" ry="4" fill="none" stroke="#B86E00" strokeWidth="3" />
+          <circle cx="24" cy="27" r="10.5" fill="#F2B45A" stroke="#3B2114" strokeWidth="2.6" />
+          <circle cx="20" cy="25" r="2" fill="#4A2512" />
+          <circle cx="28" cy="24" r="2" fill="#4A2512" />
+          <circle cx="24" cy="31" r="2.2" fill="#4A2512" />
+        </svg>
+      );
+    case 'certified_goat':
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" fill="#EDE4FF" stroke="#3B2114" strokeWidth="3" />
+          <path d="M15 17C12 12 16 9 20 13" stroke="#3B2114" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M33 17C36 12 32 9 28 13" stroke="#3B2114" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M15 18H33L30 33C29 36 19 36 18 33L15 18Z" fill="#FFF8EB" stroke="#3B2114" strokeWidth="2.6" strokeLinejoin="round" />
+          <circle cx="20.5" cy="24" r="1.8" fill="#3B2114" />
+          <circle cx="27.5" cy="24" r="1.8" fill="#3B2114" />
+          <path d="M21 30H27" stroke="#5A318C" strokeWidth="2.6" strokeLinecap="round" />
+        </svg>
+      );
     case 'golden_cookie':
     default:
       return (

@@ -12,6 +12,7 @@ export {
   updateBakeryWorld,
   type BakeryWorldRig,
 } from './bakeryWorldFactory';
+export {buildOrbitingCharmMesh} from './charmMeshes';
 export {
   buildGiantCookie,
   getAdaptiveRimStyle,

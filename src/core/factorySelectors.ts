@@ -14,10 +14,16 @@ import {
   type FactorySnapshot,
   type FactoryUpgradeTrackId,
 } from '../data';
+import {getCrewPerkSummary} from './cultureSelectors';
 import {getFinanceSnapshot, getReputationSummary} from './empireSelectors';
 import {
+  formatCookies,
+  getActiveAlchemyMutation,
   getActiveBuffMultiplier,
+  getActiveDimensionDefinition,
+  getCollectionMasteryMultiplier,
   getHQCookieSynergyMultiplier,
+  getMultiverseRelicCpsMultiplier,
   getPrestigeMultiplier,
   type GameState,
 } from './gameStore';
@@ -80,6 +86,90 @@ export function getFactoryUpgradeCost(
       track.baseCostRatio *
       Math.pow(track.costGrowth, currentLevel),
   );
+}
+
+export interface FactoryMilestoneCheck {
+  readonly id: string;
+  readonly label: string;
+  readonly met: boolean;
+  readonly progressText: string;
+}
+
+export interface FactoryUnlockStatus {
+  readonly unlocked: boolean;
+  readonly requirements: readonly FactoryMilestoneCheck[];
+}
+
+export function getFactoryTotalUpgradeLevels(factory: FactoryInstance): number {
+  return FACTORY_UPGRADE_TRACKS.reduce(
+    (sum, track) => sum + factory.upgrades[track.id],
+    0,
+  );
+}
+
+export function getFactoryUnlockStatus(
+  state: GameState,
+  blueprint: FactoryBlueprint,
+): FactoryUnlockStatus {
+  const req = blueprint.unlockRequirements;
+  const requirements: FactoryMilestoneCheck[] = [];
+
+  if (req.requiredFactoryId) {
+    const priorBlueprint = FACTORY_BLUEPRINT_BY_ID[req.requiredFactoryId];
+    const priorName = priorBlueprint?.name ?? 'Previous Factory';
+    const priorOwned = state.empire.factoriesById[req.requiredFactoryId];
+    const minLevels = req.requiredFactoryTotalUpgradeLevels ?? 0;
+
+    if (minLevels > 0) {
+      const currentLevels = priorOwned
+        ? getFactoryTotalUpgradeLevels(priorOwned)
+        : 0;
+      requirements.push({
+        id: 'prior_factory_upgrades',
+        label: `Own ${priorName} (${minLevels}+ upgrades)`,
+        met: Boolean(priorOwned) && currentLevels >= minLevels,
+        progressText: priorOwned ? `${currentLevels}/${minLevels}` : 'Unowned',
+      });
+    } else {
+      requirements.push({
+        id: 'prior_factory',
+        label: `Own ${priorName}`,
+        met: Boolean(priorOwned),
+        progressText: priorOwned ? 'Owned' : 'Unowned',
+      });
+    }
+  }
+
+  const hqOwned = state.empire.purchasedHQUpgradeIds.length;
+  requirements.push({
+    id: 'hq_upgrades',
+    label: `HQ Upgrades owned`,
+    met: hqOwned >= req.minHQUpgrades,
+    progressText: `${hqOwned}/${req.minHQUpgrades}`,
+  });
+
+  const rep = getReputationSummary(state);
+  requirements.push({
+    id: 'reputation_stars',
+    label: `Bakery Reputation`,
+    met: rep.stars >= req.minReputationStars,
+    progressText: `${rep.stars}★/${req.minReputationStars}★`,
+  });
+
+  if (req.minLifetimeCookies && req.minLifetimeCookies > 0) {
+    const baked = state.lifetimeCookiesBaked;
+    requirements.push({
+      id: 'lifetime_cookies',
+      label: `Lifetime cookies baked`,
+      met: baked >= req.minLifetimeCookies,
+      progressText: `${formatCookies(Math.min(baked, req.minLifetimeCookies))}/${formatCookies(req.minLifetimeCookies)}`,
+    });
+  }
+
+  return {
+    unlocked: requirements.every((item) => item.met),
+    requirements,
+  };
 }
 
 export function getFactoryStorageCapacity(
@@ -376,6 +466,7 @@ export function getFactorySnapshot(
   state: GameState,
   factory: FactoryInstance,
   now = Date.now(),
+  includeTransientBuffs = true,
 ): FactorySnapshot {
   const blueprint = FACTORY_BLUEPRINT_BY_ID[factory.blueprintId];
   const active = factory.activeIncidents.filter((inc) => inc.expiresAt > now);
@@ -434,13 +525,26 @@ export function getFactorySnapshot(
       100,
     ),
   );
-  const qualityRating = Math.round(clamp(expectedYield * 100, 0, 100));
+  const crewQualityBonus = getCrewPerkSummary(state).qualityBonus;
+  const qualityRating = Math.round(
+    clamp(expectedYield * 100 + crewQualityBonus, 0, 100),
+  );
 
   const automationMult = 1 + factory.upgrades.automation * 0.28;
+  const dim = getActiveDimensionDefinition(state);
+  const mut = includeTransientBuffs ? getActiveAlchemyMutation(state, now) : null;
+  const transientMult = includeTransientBuffs
+    ? getActiveBuffMultiplier(state, 'frenzy', now) *
+      getActiveBuffMultiplier(state, 'sponsor_boost', now) *
+      (mut?.cpsMultiplier ?? 1)
+    : 1;
   const globalMult =
     getPrestigeMultiplier(state) *
     getHQCookieSynergyMultiplier(state) *
-    getActiveBuffMultiplier(state, 'frenzy', now);
+    getCollectionMasteryMultiplier(state) *
+    getMultiverseRelicCpsMultiplier(state) *
+    dim.cpsMultiplier *
+    transientMult;
   const expectedCookiesPerBatch = blueprint
     ? Math.round(
         blueprint.baseCookiesPerBatch *
@@ -462,16 +566,16 @@ export function getFactorySnapshot(
   );
 
   // Estimate per-factory cash value using HQ retail price + reputation
-  const financeSnap = getFinanceSnapshot(state, now);
+  const financeSnap = getFinanceSnapshot(state, now, includeTransientBuffs);
   const reputation = getReputationSummary(state);
   const qualitySaleBonus =
     odds.perfect * BATCH_QUALITY_META.perfect.saleBonusMultiplier +
     (1 - odds.perfect);
   const estimatedCashPerSec =
     effectiveUsableCookiesPerSec > 0
-      ? Math.pow(effectiveUsableCookiesPerSec, 0.78) *
-        1.15 *
-        Math.max(0.45, financeSnap.retailPricePerCookie) *
+      ? Math.pow(effectiveUsableCookiesPerSec, 0.65) *
+        0.9 *
+        Math.max(0.18, financeSnap.retailPricePerCookie) *
         reputation.multiplier *
         qualitySaleBonus
       : 0;
@@ -592,13 +696,16 @@ export function computeOfflineFactoryProgression(
       activeIncidents: remainingIncidents,
     };
 
-    const snap = getFactorySnapshot(state, cleanedFactory, now);
+    const snap = getFactorySnapshot(state, cleanedFactory, now, false);
     const batches = Math.floor(elapsedSeconds / batchInterval);
-    const rawBaked = snap.expectedCookiesPerBatch * batches;
+    const offlineEfficiency = GAME_CONFIG.app.offlineEfficiency;
+    const rawBaked = Math.floor(
+      snap.expectedCookiesPerBatch * batches * offlineEfficiency,
+    );
     const yieldRatio = getExpectedUsableYieldRatio(snap.qualityOdds);
     const usable = Math.floor(rawBaked * yieldRatio);
     const wasted = Math.max(0, rawBaked - usable);
-    const cash = snap.estimatedCashPerSec * elapsedSeconds;
+    const cash = snap.estimatedCashPerSec * elapsedSeconds * offlineEfficiency;
 
     // Gentle capped wear (50% slower offline, capped at maxDrop, never below floor).
     const wearRates = getFactoryWearRatesPerMinute(cleanedFactory, bp);

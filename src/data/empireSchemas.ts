@@ -6,13 +6,16 @@ export type BakeryLogoId =
   | 'oven_flame'
   | 'donut_blimp'
   | 'crumb_gremlin'
-  | 'sugar_star';
+  | 'sugar_star'
+  | 'aura_crown'
+  | 'certified_goat';
 
 export type BakeryThemeId =
   | 'strawberry_glaze'
   | 'honey_butter'
   | 'mint_cream'
-  | 'berry_royale';
+  | 'berry_royale'
+  | 'mythic_gold';
 
 export interface BakeryThemeDefinition {
   readonly id: BakeryThemeId;
@@ -22,11 +25,13 @@ export interface BakeryThemeDefinition {
   readonly badgeBg: string;
   readonly badgeText: string;
   readonly accentHex: string;
+  readonly requiredPeakAura?: number;
 }
 
 export interface BakeryLogoDefinition {
   readonly id: BakeryLogoId;
   readonly label: string;
+  readonly requiredPeakAura?: number;
 }
 
 export interface BakeryBrandState {
@@ -65,7 +70,11 @@ export type EmployeeRole =
 
 export interface EmployeeInstance {
   readonly id: string;
+  archetypeId?: string;
   name: string;
+  title?: string;
+  bio?: string;
+  perkSummary?: string;
   role: EmployeeRole;
   level: number;
   skill: number;
@@ -75,6 +84,8 @@ export interface EmployeeInstance {
   satisfaction: number;
   assignedPropertyId: string | null;
   hiredAt: number;
+  incidentCount?: number;
+  recentLogs?: string[];
 }
 
 export type HQUpgradeEffectType =
@@ -92,6 +103,7 @@ export interface HQUpgradeDefinition {
   readonly upkeepPerSec: number;
   readonly effectType: HQUpgradeEffectType;
   readonly effectValue: number;
+  readonly secondaryCookieSynergy?: number;
   readonly minReputationLevel?: number;
 }
 
@@ -103,12 +115,20 @@ export type NewsCategory =
   | 'factory'
   | 'golden'
   | 'award'
-  | 'ascension';
+  | 'ascension'
+  | 'crew'
+  | 'rival'
+  | 'event'
+  | 'community';
+
+export type NewsDeskId = 'breaking' | 'market' | 'crew' | 'rivals' | 'community';
 
 export interface NewsArticle {
   readonly id: string;
   readonly timestamp: number;
   readonly category: NewsCategory;
+  readonly desk?: NewsDeskId;
+  readonly anchor?: string;
   readonly headline: string;
   readonly body: string;
   readonly pinned?: boolean;

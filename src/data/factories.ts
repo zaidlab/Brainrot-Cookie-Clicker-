@@ -212,8 +212,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Equipment Reliability',
     shortLabel: 'Reliability',
     description: 'Slows machinery wear by 14% per level and lowers breakdown risk.',
-    baseCostRatio: 0.24,
-    costGrowth: 1.75,
+    baseCostRatio: 0.36,
+    costGrowth: 2.1,
     upkeepRatio: 0.04,
   },
   {
@@ -221,8 +221,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Quality Control Crew',
     shortLabel: 'QC Team',
     description: 'Boosts batch consistency, reduces defective waste and refunds.',
-    baseCostRatio: 0.26,
-    costGrowth: 1.8,
+    baseCostRatio: 0.38,
+    costGrowth: 2.12,
     upkeepRatio: 0.05,
   },
   {
@@ -230,8 +230,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Employee Training',
     shortLabel: 'Training',
     description: 'Raises crew efficiency and cuts employee mistake frequency.',
-    baseCostRatio: 0.2,
-    costGrowth: 1.7,
+    baseCostRatio: 0.34,
+    costGrowth: 2.05,
     upkeepRatio: 0.04,
   },
   {
@@ -239,8 +239,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Premium Ingredients',
     shortLabel: 'Ingredients',
     description: 'Improves ingredient quality and Perfect batch odds.',
-    baseCostRatio: 0.25,
-    costGrowth: 1.78,
+    baseCostRatio: 0.38,
+    costGrowth: 2.1,
     upkeepRatio: 0.05,
   },
   {
@@ -248,8 +248,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Climate Storage',
     shortLabel: 'Storage',
     description: 'Expands batch crate capacity, speeds auto-shipping, prevents spoilage.',
-    baseCostRatio: 0.22,
-    costGrowth: 1.72,
+    baseCostRatio: 0.34,
+    costGrowth: 2.05,
     upkeepRatio: 0.03,
   },
   {
@@ -257,8 +257,8 @@ export const FACTORY_UPGRADE_TRACKS: readonly FactoryUpgradeTrackMeta[] = [
     name: 'Line Automation',
     shortLabel: 'Automation',
     description: 'Increases cookies baked per batch by +28% per level.',
-    baseCostRatio: 0.34,
-    costGrowth: 1.9,
+    baseCostRatio: 0.48,
+    costGrowth: 2.18,
     upkeepRatio: 0.06,
   },
 ];
@@ -271,6 +271,14 @@ export const FACTORY_UPGRADE_TRACK_BY_ID: Readonly<
 
 export type FactoryTier = 1 | 2 | 3;
 
+export interface FactoryUnlockRequirements {
+  readonly minHQUpgrades: number;
+  readonly minReputationStars: number;
+  readonly minLifetimeCookies?: number;
+  readonly requiredFactoryId?: string;
+  readonly requiredFactoryTotalUpgradeLevels?: number;
+}
+
 export interface FactoryBlueprint {
   readonly id: string;
   readonly plotId: string;
@@ -279,6 +287,7 @@ export interface FactoryBlueprint {
   readonly tier: FactoryTier;
   readonly tagline: string;
   readonly purchaseCashCost: number;
+  readonly unlockRequirements: FactoryUnlockRequirements;
   readonly baseCookiesPerBatch: number;
   readonly baseStorageCapacity: number;
   readonly baseWearPerMinute: number;
@@ -303,18 +312,23 @@ export const FACTORY_BLUEPRINTS: readonly FactoryBlueprint[] = [
     district: 'Biscuit Row',
     tier: 1,
     tagline: 'Starter industrial cookie line with twin convection ovens.',
-    purchaseCashCost: 1_200,
+    purchaseCashCost: 12_000,
+    unlockRequirements: {
+      minHQUpgrades: 2,
+      minReputationStars: 2,
+      minLifetimeCookies: 15_000,
+    },
     baseCookiesPerBatch: 640,
     baseStorageCapacity: 4_500,
     baseWearPerMinute: 3.4,
     baseMaintenanceDecayPerMinute: 4.0,
-    baseRepairCost: 180,
-    baseServiceCost: 120,
-    baseRentPerSec: 0.45,
-    baseUtilitiesPerSec: 0.3,
+    baseRepairCost: 950,
+    baseServiceCost: 650,
+    baseRentPerSec: 1.2,
+    baseUtilitiesPerSec: 0.8,
     maxUpgradeLevel: 3,
-    managerHireCost: 900,
-    managerWagePerSec: 0.45,
+    managerHireCost: 18_000,
+    managerWagePerSec: 1.4,
     managerThreshold: 55,
     managerCostDiscount: 0.08,
     managerModeLabel: 'Routine Auto-Care (at 55% condition)',
@@ -326,18 +340,24 @@ export const FACTORY_BLUEPRINTS: readonly FactoryBlueprint[] = [
     district: 'Caramel Docks',
     tier: 2,
     tagline: 'Mid-tier multi-belt bakehouse with precision proofing chambers.',
-    purchaseCashCost: 12_500,
+    purchaseCashCost: 180_000,
+    unlockRequirements: {
+      minHQUpgrades: 4,
+      minReputationStars: 3,
+      requiredFactoryId: 'factory_crumb_creek',
+      requiredFactoryTotalUpgradeLevels: 6,
+    },
     baseCookiesPerBatch: 4_600,
     baseStorageCapacity: 32_000,
     baseWearPerMinute: 4.1,
     baseMaintenanceDecayPerMinute: 4.6,
-    baseRepairCost: 1_450,
-    baseServiceCost: 950,
-    baseRentPerSec: 2.1,
-    baseUtilitiesPerSec: 1.4,
+    baseRepairCost: 12_000,
+    baseServiceCost: 8_200,
+    baseRentPerSec: 8.5,
+    baseUtilitiesPerSec: 5.5,
     maxUpgradeLevel: 5,
-    managerHireCost: 6_500,
-    managerWagePerSec: 1.8,
+    managerHireCost: 220_000,
+    managerWagePerSec: 9.5,
     managerThreshold: 76,
     managerCostDiscount: 0.18,
     managerModeLabel: 'Predictive Auto-Care (at 76% · 18% off)',
@@ -349,18 +369,24 @@ export const FACTORY_BLUEPRINTS: readonly FactoryBlueprint[] = [
     district: 'Industrial Valley',
     tier: 3,
     tagline: 'Colossal automated megafactory engineered for relentless output.',
-    purchaseCashCost: 95_000,
+    purchaseCashCost: 2_200_000,
+    unlockRequirements: {
+      minHQUpgrades: 6,
+      minReputationStars: 4,
+      requiredFactoryId: 'factory_butterblast_mill',
+      requiredFactoryTotalUpgradeLevels: 12,
+    },
     baseCookiesPerBatch: 28_000,
     baseStorageCapacity: 190_000,
     baseWearPerMinute: 4.8,
     baseMaintenanceDecayPerMinute: 5.2,
-    baseRepairCost: 8_800,
-    baseServiceCost: 5_900,
-    baseRentPerSec: 9.5,
-    baseUtilitiesPerSec: 6.2,
+    baseRepairCost: 115_000,
+    baseServiceCost: 78_000,
+    baseRentPerSec: 48,
+    baseUtilitiesPerSec: 32,
     maxUpgradeLevel: 7,
-    managerHireCost: 34_000,
-    managerWagePerSec: 6.8,
+    managerHireCost: 2_600_000,
+    managerWagePerSec: 55,
     managerThreshold: 84,
     managerCostDiscount: 0.25,
     managerModeLabel: 'AI Predictive Maintenance (at 84% · 25% off)',

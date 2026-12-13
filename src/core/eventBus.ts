@@ -145,6 +145,89 @@ export interface GameEventMap {
   'dialogue:line_triggered': {
     line: TriggeredDialogueLine;
   };
+  'culture:aura_changed': {
+    delta: number;
+    newAura: number;
+    reason: string;
+  };
+  'culture:award_unlocked': {
+    awardId: string;
+    name: string;
+    title: string;
+    description: string;
+  };
+  'crew:hired': {
+    employeeId: string;
+    archetypeId: string;
+    name: string;
+    title: string;
+    cashPaid: number;
+  };
+  'crew:incident_blamed': {
+    employeeId: string;
+    employeeName: string;
+    employeeTitle: string;
+    factoryName: string;
+    quip: string;
+  };
+  'event:brainrot_triggered': {
+    eventId: string;
+    title: string;
+  };
+  'event:brainrot_resolved': {
+    eventId: string;
+    choiceId: string;
+    auraDelta: number;
+    headline: string;
+    body: string;
+  };
+  'collection:charm_discovered': {
+    charmId: string;
+    name: string;
+    rarity: string;
+  };
+  'collection:charms_equipped': {
+    equippedCharmIds: string[];
+  };
+  'collection:secret_unlocked': {
+    secretId: string;
+    name: string;
+    description: string;
+  };
+  'alchemy:mutation_started': {
+    recipeId: string;
+    name: string;
+    visualStyle: string;
+    isNewDiscovery: boolean;
+    snnReaction: string;
+  };
+  'alchemy:mutation_ended': {
+    recipeId: string;
+  };
+  'heist:started': {
+    rivalId: string;
+    rivalName: string;
+    rivalCeo: string;
+  };
+  'heist:lock_cracked': {
+    locksCracked: number;
+    bonusCookies: number;
+  };
+  'heist:completed': {
+    rivalName: string;
+    rivalCeo: string;
+    locksCracked: number;
+    totalBonusCookies: number;
+  };
+  'multiverse:dimension_changed': {
+    dimensionId: string;
+    dimensionName: string;
+  };
+  'multiverse:dimension_completed': {
+    dimensionId: string;
+    dimensionName: string;
+    relicName: string;
+  };
   'settings:changed': {
     muted: boolean;
     hapticsEnabled: boolean;

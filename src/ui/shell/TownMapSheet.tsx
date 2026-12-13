@@ -1,8 +1,10 @@
+import {CheckCircle2, Lock} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {
   formatCash,
   formatCookies,
   getFactorySnapshot,
+  getFactoryUnlockStatus,
   getGameKernel,
 } from '../../core';
 import {
@@ -59,6 +61,10 @@ export function TownMapSheet({
   const selectedFactorySnap = selectedOwnedFactory
     ? getFactorySnapshot(state, selectedOwnedFactory)
     : null;
+  const selectedFactoryUnlock =
+    selectedFactoryBlueprint && !selectedOwnedFactory
+      ? getFactoryUnlockStatus(state, selectedFactoryBlueprint)
+      : null;
 
   return (
     <div
@@ -211,7 +217,10 @@ export function TownMapSheet({
                     : 'Starter HQ'
                   : selectedOwnedFactory
                     ? 'Owned'
-                    : formatCash(selectedPlot.estimatedCashCost)}
+                    : formatCash(
+                        selectedFactoryBlueprint?.purchaseCashCost ??
+                          selectedPlot.estimatedCashCost,
+                      )}
               </span>
             </div>
 
@@ -307,23 +316,67 @@ export function TownMapSheet({
                   </ActionButton>
                 </div>
               ) : hqUnlocked ? (
-                <ActionButton
-                  variant="buy"
-                  disabled={
-                    state.empire.finance.cash <
-                    selectedFactoryBlueprint.purchaseCashCost
-                  }
-                  className="w-full"
-                  onClick={() => {
-                    if (kernel.purchaseFactory(selectedFactoryBlueprint.id)) {
-                      onClose();
-                      onManageFactory(selectedFactoryBlueprint.id);
+                <div className="space-y-2.5">
+                  {selectedFactoryUnlock && (
+                    <div className="space-y-1.5 rounded-xl border-2 border-[#3B2114] bg-[#F4E4C8] p-2.5">
+                      <p className="font-display text-[11px] font-bold uppercase tracking-wide text-[#5C3118]">
+                        Unlock Requirements
+                      </p>
+                      {selectedFactoryUnlock.requirements.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span
+                            className={`flex min-w-0 items-center gap-1.5 font-semibold ${
+                              req.met ? 'text-[#0A5A39]' : 'text-[#3B2114]'
+                            }`}
+                          >
+                            {req.met ? (
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 shrink-0 text-[#0F8052]"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Lock
+                                className="h-3.5 w-3.5 shrink-0 text-[#8A4F00]"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="truncate">{req.label}</span>
+                          </span>
+                          <span
+                            className={`shrink-0 font-mono tabular-nums font-extrabold ${
+                              req.met ? 'text-[#0F8052]' : 'text-[#8A4F00]'
+                            }`}
+                          >
+                            {req.progressText}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <ActionButton
+                    variant="buy"
+                    disabled={
+                      !selectedFactoryUnlock?.unlocked ||
+                      state.empire.finance.cash <
+                        selectedFactoryBlueprint.purchaseCashCost
                     }
-                  }}
-                >
-                  Buy {selectedFactoryBlueprint.name} (
-                  {formatCash(selectedFactoryBlueprint.purchaseCashCost)})
-                </ActionButton>
+                    className="w-full"
+                    onClick={() => {
+                      if (kernel.purchaseFactory(selectedFactoryBlueprint.id)) {
+                        onClose();
+                        onManageFactory(selectedFactoryBlueprint.id);
+                      }
+                    }}
+                  >
+                    {selectedFactoryUnlock?.unlocked
+                      ? `Buy ${selectedFactoryBlueprint.name} (${formatCash(selectedFactoryBlueprint.purchaseCashCost)})`
+                      : 'Complete Milestones to Unlock'}
+                  </ActionButton>
+                </div>
               ) : (
                 <div className="rounded-2xl border-2 border-[#3B2114] bg-[#F4E4C8] px-3 py-2.5 text-xs font-semibold text-[#3B2114]">
                   Found your Bakery Headquarters first (at 100 cookies) to

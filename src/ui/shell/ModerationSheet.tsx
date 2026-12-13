@@ -1,4 +1,4 @@
-import {Check, RefreshCw, ShieldCheck, Trash2, X} from 'lucide-react';
+import {Check, Pin, RefreshCw, ShieldCheck, Trash2, X} from 'lucide-react';
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   fetchModerationQuotes,
@@ -26,7 +26,8 @@ const REJECTION_PRESETS = [
 ];
 
 export function ModerationSheet({open, onClose}: ModerationSheetProps) {
-  const {isAdmin, refreshApproved, refreshMine} = useCommunity();
+  const {isAdmin, refreshApproved, refreshMine, toggleFeaturedQuote} =
+    useCommunity();
   const [tab, setTab] = useState<ModerationTab>('pending');
   const [quotes, setQuotes] = useState<CommunityQuoteRecord[]>([]);
   const [reports, setReports] = useState<QuoteReportRecord[]>([]);
@@ -165,6 +166,24 @@ export function ModerationSheet({open, onClose}: ModerationSheetProps) {
       setStatusMessage('Reports dismissed and quote kept live.');
     } catch {
       setStatusMessage('Could not dismiss reports.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleFeatured = async (quoteId: string, nextFeatured: boolean) => {
+    setBusyId(quoteId);
+    setStatusMessage(null);
+    try {
+      await toggleFeaturedQuote(quoteId, nextFeatured);
+      await loadQueue();
+      setStatusMessage(
+        nextFeatured
+          ? 'Pinned as SNN Quote of the Day!'
+          : 'Unpinned from Quote of the Day.',
+      );
+    } catch {
+      setStatusMessage('Could not update Quote of the Day status.');
     } finally {
       setBusyId(null);
     }
@@ -381,15 +400,28 @@ export function ModerationSheet({open, onClose}: ModerationSheetProps) {
                 )}
 
                 {tab === 'approved' && (
-                  <ActionButton
-                    variant="danger"
-                    disabled={isBusy}
-                    className="w-full"
-                    onClick={() => void handleRemove(quote.id)}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    Remove from Board
-                  </ActionButton>
+                  <div className="flex items-center gap-2">
+                    <ActionButton
+                      variant={quote.featured ? 'secondary' : 'golden'}
+                      disabled={isBusy}
+                      className="flex-1"
+                      onClick={() =>
+                        void handleToggleFeatured(quote.id, !quote.featured)
+                      }
+                    >
+                      <Pin className="h-4 w-4" aria-hidden="true" />
+                      {quote.featured ? 'Unpin QOTD' : 'Pin Quote of Day'}
+                    </ActionButton>
+                    <ActionButton
+                      variant="danger"
+                      disabled={isBusy}
+                      className="flex-1"
+                      onClick={() => void handleRemove(quote.id)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      Remove
+                    </ActionButton>
+                  </div>
                 )}
               </div>
             );

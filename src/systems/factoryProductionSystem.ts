@@ -8,6 +8,7 @@ import {
   getFactorySnapshot,
   getFactoryStorageCapacity,
   getFactoryTargetSubMetrics,
+  getFactoryUnlockStatus,
   getFactoryUpgradeCost,
   getFactoryWearRatesPerMinute,
   rollBatchQuality,
@@ -494,6 +495,7 @@ export class FactoryProductionSystem implements GameSystem {
 
     const blueprint = FACTORY_BLUEPRINT_BY_ID[blueprintId];
     if (!blueprint) return false;
+    if (!getFactoryUnlockStatus(state, blueprint).unlocked) return false;
     if (state.empire.finance.cash < blueprint.purchaseCashCost) return false;
 
     const instance = createFactoryInstance(blueprint, now);
@@ -626,6 +628,44 @@ export class FactoryProductionSystem implements GameSystem {
       autoMaintainEnabled: !factory.autoMaintainEnabled,
     });
     return true;
+  }
+
+  emergencyFreeTuneUp(preferredFactoryId?: string): string | null {
+    const factories = Object.values(this.store.getState().empire.factoriesById);
+    if (factories.length === 0) return null;
+
+    let target = preferredFactoryId
+      ? factories.find((f) => f.id === preferredFactoryId)
+      : undefined;
+
+    if (!target) {
+      target = [...factories].sort((a, b) => {
+        const scoreA =
+          Math.min(a.machineryCondition, a.maintenanceCondition) -
+          a.activeIncidents.length * 25;
+        const scoreB =
+          Math.min(b.machineryCondition, b.maintenanceCondition) -
+          b.activeIncidents.length * 25;
+        return scoreA - scoreB;
+      })[0];
+    }
+
+    if (!target) return null;
+
+    this.store.updateFactory({
+      ...target,
+      machineryCondition: 100,
+      maintenanceCondition: 100,
+      activeIncidents: [],
+    });
+    this.events.emit('factory:repaired', {
+      factoryId: target.id,
+      factoryName: target.name,
+      kind: 'machinery',
+      costPaid: 0,
+      automatic: false,
+    });
+    return target.name;
   }
 
   dispose(): void {

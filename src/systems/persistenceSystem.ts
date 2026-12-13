@@ -17,11 +17,28 @@ import type {GameSystem} from '../core/system';
 import {
   BACKGROUND_THEME_BY_ID,
   COOKIE_STYLE_BY_ID,
+  CRUMB_CHARM_BY_ID,
   FACTORY_BLUEPRINT_BY_ID,
+  MAX_EQUIPPED_CHARMS,
+  MULTIVERSE_DIMENSION_BY_ID,
+  createInitialBakeoffLocalState,
+  createInitialBroadcastState,
+  createInitialCollectionState,
+  createInitialCultureState,
+  createInitialHeistStatsState,
+  createInitialMultiverseState,
+  getCurrentIsoWeekId,
   type AnimationIntensity,
   type BackgroundThemeId,
+  type BakeoffLocalState,
+  type BroadcastState,
+  type CollectionState,
   type CookieStyleId,
+  type CultureState,
   type FactoryInstance,
+  type HeistStatsState,
+  type MultiverseDimensionId,
+  type MultiverseState,
 } from '../data';
 
 export interface StorageAdapter {
@@ -227,6 +244,68 @@ export function migrateSaveState(
       ? rawIntensity
       : base.settings.animationIntensity;
 
+  const baseCulture = createInitialCultureState(now);
+  const parsedCulture = parsed.culture as Partial<CultureState> | undefined;
+  const currentWeek = getCurrentIsoWeekId(now);
+  const auraScore = Number.isFinite(Number(parsedCulture?.auraScore))
+    ? Math.round(Number(parsedCulture?.auraScore))
+    : 0;
+  const hydratedCulture: CultureState = parsedCulture
+    ? {
+        auraScore,
+        peakAura: Math.max(
+          auraScore,
+          Number.isFinite(Number(parsedCulture.peakAura))
+            ? Math.round(Number(parsedCulture.peakAura))
+            : auraScore,
+        ),
+        lowestAura: Math.min(
+          auraScore,
+          Number.isFinite(Number(parsedCulture.lowestAura))
+            ? Math.round(Number(parsedCulture.lowestAura))
+            : auraScore,
+        ),
+        auraLog: Array.isArray(parsedCulture.auraLog)
+          ? parsedCulture.auraLog.slice(0, 14)
+          : [],
+        unlockedAwardIds: Array.isArray(parsedCulture.unlockedAwardIds)
+          ? [...parsedCulture.unlockedAwardIds]
+          : [],
+        equippedTitleId:
+          typeof parsedCulture.equippedTitleId === 'string'
+            ? parsedCulture.equippedTitleId
+            : null,
+        rivalStagesById:
+          parsedCulture.rivalStagesById &&
+          typeof parsedCulture.rivalStagesById === 'object'
+            ? {...parsedCulture.rivalStagesById}
+            : {},
+        eventsResolvedCount: Math.max(
+          0,
+          Math.floor(Number(parsedCulture.eventsResolvedCount ?? 0) || 0),
+        ),
+        recoveredFromThrottle: Boolean(parsedCulture.recoveredFromThrottle),
+        publishedPublicProfile: Boolean(parsedCulture.publishedPublicProfile),
+        weeklyBaseline:
+          parsedCulture.weeklyBaseline &&
+          parsedCulture.weeklyBaseline.weekId === currentWeek
+            ? {
+                weekId: currentWeek,
+                startAura: Number(parsedCulture.weeklyBaseline.startAura ?? 0) || 0,
+                startBurntCookies:
+                  Number(parsedCulture.weeklyBaseline.startBurntCookies ?? 0) || 0,
+              }
+            : {
+                weekId: currentWeek,
+                startAura: auraScore,
+                startBurntCookies: Object.values(hydratedEmpire.factoriesById).reduce(
+                  (sum, f) => sum + f.lifetimeWastedCookies + f.lifetimeSpoiledCookies,
+                  0,
+                ),
+              },
+      }
+    : baseCulture;
+
   return {
     ...base,
     schemaVersion: GAME_CONFIG.app.schemaVersion,
@@ -242,6 +321,7 @@ export function migrateSaveState(
       : [],
     activeBuffs: [],
     activeGoldenCookie: null,
+    activeBrainrotEvent: null,
     offlineReport: null,
     prestige: {
       ...base.prestige,
@@ -254,6 +334,10 @@ export function migrateSaveState(
     settings: {
       ...base.settings,
       ...(parsed.settings ?? {}),
+      muteInBackground:
+        typeof parsed.settings?.muteInBackground === 'boolean'
+          ? parsed.settings.muteInBackground
+          : base.settings.muteInBackground,
       animationIntensity: validIntensity,
       newsTickerEnabled:
         typeof parsed.settings?.newsTickerEnabled === 'boolean'
@@ -267,6 +351,154 @@ export function migrateSaveState(
       unlockedBackgroundThemeIds: Array.from(unlockedBgSet),
     },
     empire: hydratedEmpire,
+    culture: hydratedCulture,
+    collection: hydrateCollectionState(parsed.collection, now),
+    activeVaultHeist: null,
+    heistStats: hydrateHeistStatsState(parsed.heistStats),
+    multiverse: hydrateMultiverseState(parsed.multiverse),
+    broadcast: hydrateBroadcastState(parsed.broadcast, now),
+    bakeoff: hydrateBakeoffLocalState(parsed.bakeoff),
+  };
+}
+
+function hydrateCollectionState(
+  raw: Partial<CollectionState> | undefined,
+  now: number,
+): CollectionState {
+  const base = createInitialCollectionState();
+  if (!raw || typeof raw !== 'object') return base;
+  const discovered = Array.isArray(raw.discoveredCharmIds)
+    ? raw.discoveredCharmIds.filter(
+        (id): id is string => typeof id === 'string' && id in CRUMB_CHARM_BY_ID,
+      )
+    : [];
+  const discoveredSet = new Set(discovered);
+  const equipped = Array.isArray(raw.equippedCharmIds)
+    ? raw.equippedCharmIds
+        .filter((id): id is string => typeof id === 'string' && discoveredSet.has(id))
+        .slice(0, MAX_EQUIPPED_CHARMS)
+    : [];
+  const activeMut =
+    raw.activeMutation &&
+    typeof raw.activeMutation === 'object' &&
+    Number(raw.activeMutation.expiresAt ?? 0) > now
+      ? raw.activeMutation
+      : null;
+
+  return {
+    discoveredCharmIds: Array.from(discoveredSet),
+    equippedCharmIds: equipped,
+    unlockedSecretIds: Array.isArray(raw.unlockedSecretIds)
+      ? raw.unlockedSecretIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    discoveredRecipeIds: Array.isArray(raw.discoveredRecipeIds)
+      ? raw.discoveredRecipeIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    activeMutation: activeMut,
+    mutationCooldownEndsAt: Math.max(
+      0,
+      Number(raw.mutationCooldownEndsAt ?? 0) || 0,
+    ),
+    vintageUnlockedIds: Array.isArray(raw.vintageUnlockedIds)
+      ? raw.vintageUnlockedIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    tickerClickCount: Math.max(
+      0,
+      Math.floor(Number(raw.tickerClickCount ?? 0) || 0),
+    ),
+  };
+}
+
+function hydrateHeistStatsState(
+  raw: Partial<HeistStatsState> | undefined,
+): HeistStatsState {
+  const base = createInitialHeistStatsState();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    lifetimeCompleted: Math.max(
+      0,
+      Math.floor(Number(raw.lifetimeCompleted ?? 0) || 0),
+    ),
+    bestTier: Math.max(0, Math.min(3, Math.floor(Number(raw.bestTier ?? 0) || 0))),
+    totalVaultCookiesLooted: Math.max(
+      0,
+      Number(raw.totalVaultCookiesLooted ?? 0) || 0,
+    ),
+  };
+}
+
+function hydrateMultiverseState(
+  raw: Partial<MultiverseState> | undefined,
+): MultiverseState {
+  const base = createInitialMultiverseState();
+  if (!raw || typeof raw !== 'object') return base;
+  const activeDim =
+    typeof raw.activeDimensionId === 'string' &&
+    raw.activeDimensionId in MULTIVERSE_DIMENSION_BY_ID
+      ? (raw.activeDimensionId as MultiverseDimensionId)
+      : 'prime_bakery';
+  const completed = Array.isArray(raw.completedDimensionIds)
+    ? raw.completedDimensionIds.filter(
+        (id): id is MultiverseDimensionId =>
+          typeof id === 'string' && id in MULTIVERSE_DIMENSION_BY_ID,
+      )
+    : [];
+  return {
+    activeDimensionId: activeDim,
+    completedDimensionIds: Array.from(new Set(completed)),
+    unlockedRelicIds: Array.isArray(raw.unlockedRelicIds)
+      ? raw.unlockedRelicIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  };
+}
+
+function hydrateBroadcastState(
+  raw: Partial<BroadcastState> | undefined,
+  now: number,
+): BroadcastState {
+  const base = createInitialBroadcastState(now);
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    lastSeenBroadcastAt: Math.max(
+      0,
+      Number(raw.lastSeenBroadcastAt ?? base.lastSeenBroadcastAt) || now,
+    ),
+    digestOpensCount: Math.max(
+      0,
+      Math.floor(Number(raw.digestOpensCount ?? 0) || 0),
+    ),
+  };
+}
+
+function hydrateBakeoffLocalState(
+  raw: Partial<BakeoffLocalState> | undefined,
+): BakeoffLocalState {
+  const base = createInitialBakeoffLocalState();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    optedInSeasonId:
+      typeof raw.optedInSeasonId === 'string' && raw.optedInSeasonId.length <= 64
+        ? raw.optedInSeasonId
+        : null,
+    seasonCookiesDelta: Math.max(0, Number(raw.seasonCookiesDelta ?? 0) || 0),
+    seasonGoldensDelta: Math.max(
+      0,
+      Math.floor(Number(raw.seasonGoldensDelta ?? 0) || 0),
+    ),
+    syncedSeasonScore: Math.max(0, Number(raw.syncedSeasonScore ?? 0) || 0),
+    syncedSeasonGoldens: Math.max(
+      0,
+      Math.floor(Number(raw.syncedSeasonGoldens ?? 0) || 0),
+    ),
+    lastSyncedAt: Math.max(0, Number(raw.lastSyncedAt ?? 0) || 0),
+    claimedMilestoneIds: Array.isArray(raw.claimedMilestoneIds)
+      ? raw.claimedMilestoneIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    claimedGlobalRewardSeasonIds: Array.isArray(raw.claimedGlobalRewardSeasonIds)
+      ? raw.claimedGlobalRewardSeasonIds.filter(
+          (id): id is string => typeof id === 'string',
+        )
+      : [],
   };
 }
 
@@ -359,13 +591,16 @@ export class PersistenceSystem implements GameSystem {
         let wasThrottled = false;
 
         if (hydrated.empire.hqUnlocked) {
-          const snap = getFinanceSnapshot(hydrated, now);
+          const snap = getFinanceSnapshot(hydrated, now, false);
           const grossOffline =
             snap.grossRevenuePerSec *
               elapsedSeconds *
               GAME_CONFIG.app.offlineEfficiency +
             (offlineFactory?.cashEarned ?? 0);
-          const expensesOffline = snap.totalExpensesPerSec * elapsedSeconds;
+          const expensesOffline =
+            snap.totalExpensesPerSec *
+            elapsedSeconds *
+            GAME_CONFIG.app.offlineEfficiency;
           const prevCash = hydrated.empire.finance.cash;
           const rawNextCash = prevCash + grossOffline - expensesOffline;
           wasThrottled = rawNextCash <= 0 && expensesOffline > grossOffline;
@@ -443,6 +678,8 @@ export class PersistenceSystem implements GameSystem {
       const serializable: GameState = {
         ...state,
         activeGoldenCookie: null,
+        activeBrainrotEvent: null,
+        activeVaultHeist: null,
         offlineReport: null,
       };
       this.storage.setItem(
@@ -451,6 +688,71 @@ export class PersistenceSystem implements GameSystem {
       );
     } catch {
       // Ignore storage quota / private mode failures.
+    }
+  }
+
+  exportSaveCode(now = Date.now()): string {
+    this.store.touchSavedTimestamp(now);
+    const state = this.store.getState();
+    const serializable: GameState = {
+      ...state,
+      activeGoldenCookie: null,
+      activeBrainrotEvent: null,
+      activeVaultHeist: null,
+      offlineReport: null,
+    };
+    const json = JSON.stringify(serializable);
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const encoded =
+      typeof btoa === 'function'
+        ? btoa(binary)
+        : Buffer.from(bytes).toString('base64');
+    return `BCC1:${encoded}`;
+  }
+
+  importSaveCode(
+    rawCode: string,
+    now = Date.now(),
+  ): {ok: boolean; error?: string} {
+    const trimmed = rawCode.trim();
+    if (!trimmed) {
+      return {ok: false, error: 'Paste a save code first.'};
+    }
+
+    try {
+      const payload = trimmed.startsWith('BCC1:')
+        ? trimmed.slice(5)
+        : trimmed;
+      let jsonText: string;
+      if (payload.startsWith('{')) {
+        jsonText = payload;
+      } else {
+        const binary =
+          typeof atob === 'function'
+            ? atob(payload)
+            : Buffer.from(payload, 'base64').toString('binary');
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        jsonText = new TextDecoder().decode(bytes);
+      }
+
+      const parsed = JSON.parse(jsonText) as Partial<GameState>;
+      const hydrated = migrateSaveState(parsed, now);
+      if (!hydrated) {
+        return {ok: false, error: 'That save code is not compatible.'};
+      }
+
+      this.store.hydrate(hydrated);
+      this.saveNow(now);
+      return {ok: true};
+    } catch {
+      return {ok: false, error: 'Invalid or corrupted save code.'};
     }
   }
 

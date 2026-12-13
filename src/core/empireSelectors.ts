@@ -5,7 +5,9 @@ import {
   HQ_UPGRADE_DEFINITIONS,
   type FinanceSnapshot,
 } from '../data';
+import {getCrewPerkSummary} from './cultureSelectors';
 import {
+  getActiveAlchemyMutation,
   getActiveBuffMultiplier,
   getBaseCookiesPerSecond,
   getPrestigeMultiplier,
@@ -72,13 +74,16 @@ export function getReputationSummary(state: GameState): ReputationSummary {
     }
   }
 
-  const multiplier = 1 + (stars - 1) * 0.12 + bonusFromUpgrades;
+  const crewPerks = getCrewPerkSummary(state);
+  const multiplier =
+    1 + (stars - 1) * 0.12 + bonusFromUpgrades + crewPerks.reputationBonus;
   return {stars, title, score, multiplier};
 }
 
 export function getFinanceSnapshot(
   state: GameState,
   now = Date.now(),
+  includeTransientBuffs = true,
 ): FinanceSnapshot {
   if (!state.empire.hqUnlocked) {
     return {
@@ -115,15 +120,28 @@ export function getFinanceSnapshot(
     }
   }
 
+  const crewPerks = getCrewPerkSummary(state);
+  tapCashBonus += crewPerks.tapCashBonus;
+  utilityDiscount = Math.min(0.75, utilityDiscount + crewPerks.utilityDiscount);
+
   const reputation = getReputationSummary(state);
   const prestigeMult = getPrestigeMultiplier(state);
-  const frenzyMult = getActiveBuffMultiplier(state, 'frenzy', now);
+  const frenzyMult = includeTransientBuffs
+    ? getActiveBuffMultiplier(state, 'frenzy', now)
+    : 1;
+  const sponsorMult = includeTransientBuffs
+    ? getActiveBuffMultiplier(state, 'sponsor_boost', now)
+    : 1;
+  const alchemyCpsMult = includeTransientBuffs
+    ? (getActiveAlchemyMutation(state, now)?.cpsMultiplier ?? 1)
+    : 1;
 
   // Sub-linear CPS-to-sales scaling keeps Cash readable from $10s to $B while rewarding growth
   const baseCps = getBaseCookiesPerSecond(state);
+  const transientStreamMult = frenzyMult * sponsorMult * alchemyCpsMult;
   const effectiveCookieStream =
     baseCps > 0
-      ? Math.pow(baseCps, 0.78) * 1.45 * frenzyMult
+      ? Math.pow(baseCps, 0.66) * 0.72 * transientStreamMult
       : 0;
 
   const retailPricePerCookie =
@@ -166,7 +184,7 @@ export function getFinanceSnapshot(
       factoryUtilitiesPerSec +
       Math.min(12, Math.sqrt(Math.max(0, baseCps)) * 0.04)) *
     (1 - utilityDiscount);
-  upkeepPerSec += factoryUpkeepPerSec;
+  upkeepPerSec = (upkeepPerSec + factoryUpkeepPerSec) * (1 - crewPerks.upkeepDiscount);
 
   let wagesPerSec = factoryManagerWagesPerSec;
   for (const emp of Object.values(state.empire.employeesById)) {

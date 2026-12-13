@@ -41,6 +41,9 @@ export interface CommunityQuoteRecord {
   publicAuthorName: string;
   status: QuoteStatus;
   reportCount: number;
+  upvoteCount: number;
+  featured: boolean;
+  featuredAtMs?: number;
   createdAtMs: number;
   reviewedAtMs?: number;
   reviewedByUid?: string;
@@ -90,6 +93,9 @@ function mapQuoteDoc(id: string, data: DocumentData): CommunityQuoteRecord {
     publicAuthorName: String(data.publicAuthorName ?? 'Anonymous Baker'),
     status: (data.status as QuoteStatus) ?? 'pending',
     reportCount: typeof data.reportCount === 'number' ? data.reportCount : 0,
+    upvoteCount: typeof data.upvoteCount === 'number' ? data.upvoteCount : 0,
+    featured: Boolean(data.featured),
+    featuredAtMs: data.featuredAt ? timestampToMs(data.featuredAt) : undefined,
     createdAtMs: timestampToMs(data.createdAt),
     reviewedAtMs: data.reviewedAt ? timestampToMs(data.reviewedAt) : undefined,
     reviewedByUid:
@@ -259,6 +265,7 @@ export async function submitCommunityQuote(
     publicAuthorName,
     status: 'pending',
     reportCount: 0,
+    upvoteCount: 0,
     createdAt: serverTimestamp(),
   });
 
@@ -316,6 +323,8 @@ export async function submitCommunityQuote(
     publicAuthorName,
     status: 'pending',
     reportCount: 0,
+    upvoteCount: 0,
+    featured: false,
     createdAtMs: nowMs,
   };
 }
@@ -511,5 +520,87 @@ export async function resolveQuoteReports(
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, 'quoteReports');
+  }
+}
+
+export async function fetchMyQuoteVoteIds(uid: string): Promise<Set<string>> {
+  try {
+    const q = query(
+      collection(db, 'quoteVotes'),
+      where('voterUid', '==', uid),
+      limit(100),
+    );
+    const snap = await getDocs(q);
+    const set = new Set<string>();
+    for (const d of snap.docs) {
+      const qid = d.data().quoteId;
+      if (typeof qid === 'string') set.add(qid);
+    }
+    return set;
+  } catch {
+    return new Set<string>();
+  }
+}
+
+export async function upvoteApprovedQuote(quoteId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new CommunityActionError(
+      'Sign in with a verified Google account to upvote quotes.',
+    );
+  }
+
+  const voteId = `${quoteId}_${user.uid}`;
+  const voteRef = doc(db, 'quoteVotes', voteId);
+  const quoteRef = doc(db, 'communityQuotes', quoteId);
+
+  const batch = writeBatch(db);
+  batch.set(voteRef, {
+    quoteId,
+    voterUid: user.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(quoteRef, {
+    upvoteCount: increment(1),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      throw new CommunityActionError(
+        "You've already upvoted this quote (or it's no longer active).",
+      );
+    }
+    handleFirestoreError(error, OperationType.CREATE, `quoteVotes/${voteId}`);
+  }
+}
+
+export async function setQuoteFeatured(
+  quoteId: string,
+  featured: boolean,
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new CommunityActionError('Admin sign-in required.');
+  }
+
+  const payload: Record<string, unknown> = {
+    featured,
+    reviewedAt: serverTimestamp(),
+    reviewedByUid: user.uid,
+  };
+  if (featured) {
+    payload.featuredAt = serverTimestamp();
+  }
+
+  try {
+    await updateDoc(doc(db, 'communityQuotes', quoteId), payload);
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `communityQuotes/${quoteId}`,
+    );
   }
 }

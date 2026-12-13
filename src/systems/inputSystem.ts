@@ -45,10 +45,15 @@ export class InputSystem implements GameSystem {
         }
         if (event.code === 'Space') {
           event.preventDefault();
-          this.dispatchCookieTap(
-            window.innerWidth * 0.5,
-            window.innerHeight * 0.44,
-          );
+          const stageEl = document.querySelector('[data-cookie-stage="true"]');
+          const rect = stageEl?.getBoundingClientRect();
+          const tapX = rect
+            ? rect.left + rect.width * 0.5
+            : window.innerWidth * 0.5;
+          const tapY = rect
+            ? rect.top + rect.height * 0.48
+            : window.innerHeight * 0.44;
+          this.dispatchCookieTap(tapX, tapY);
         }
       };
       window.addEventListener('keydown', this.keydownHandler);

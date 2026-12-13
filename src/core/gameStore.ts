@@ -3,21 +3,42 @@ import {
   BACKGROUND_THEME_DEFINITIONS,
   BUILDING_BY_ID,
   BUILDING_DEFINITIONS,
+  COLLECTION_MASTERY_BONUS_PER_CHARM,
   COOKIE_STYLE_DEFINITIONS,
   HQ_UPGRADE_DEFINITIONS,
+  MAX_EQUIPPED_CHARMS,
+  MULTIVERSE_DIMENSION_BY_ID,
   UPGRADE_DEFINITIONS,
+  createInitialBakeoffLocalState,
+  createInitialBroadcastState,
+  createInitialCollectionState,
+  createInitialCultureState,
+  createInitialHeistStatsState,
+  createInitialMultiverseState,
+  getCurrentIsoWeekId,
+  type ActiveAlchemyMutation,
+  type ActiveBrainrotEvent,
   type ActiveBuff,
+  type ActiveVaultHeist,
   type AnimationIntensity,
   type BackgroundThemeId,
+  type BakeoffLocalState,
   type BakeryBrandState,
   type BakeryLogoId,
   type BakeryThemeId,
+  type BroadcastState,
+  type CollectionState,
   type CookieStyleId,
+  type CultureState,
   type CustomizationState,
+  type EmployeeInstance,
   type EmpireRecords,
   type EmpireState,
   type FactoryInstance,
   type GoldenCookieSpawn,
+  type HeistStatsState,
+  type MultiverseDimensionId,
+  type MultiverseState,
   type NewsArticle,
   type OfflineEarningsReport,
   type PropertyInstance,
@@ -26,6 +47,7 @@ import {
 
 export interface GameSettings {
   muted: boolean;
+  muteInBackground: boolean;
   hapticsEnabled: boolean;
   animationIntensity: AnimationIntensity;
   newsTickerEnabled: boolean;
@@ -59,6 +81,14 @@ export interface GameState {
   settings: GameSettings;
   customization: CustomizationState;
   empire: EmpireState;
+  culture: CultureState;
+  activeBrainrotEvent: ActiveBrainrotEvent | null;
+  collection: CollectionState;
+  activeVaultHeist: ActiveVaultHeist | null;
+  heistStats: HeistStatsState;
+  multiverse: MultiverseState;
+  broadcast: BroadcastState;
+  bakeoff: BakeoffLocalState;
 }
 
 export function getDefaultAnimationIntensity(): AnimationIntensity {
@@ -154,8 +184,8 @@ export function getHQCookieSynergyMultiplier(state: GameState): number {
     if (!state.empire.purchasedHQUpgradeIds.includes(upgrade.id)) continue;
     if (upgrade.effectType === 'cookie_synergy_multiplier') {
       mult *= upgrade.effectValue;
-    } else if (upgrade.id === 'hq_espresso_counter') {
-      mult *= 1.1;
+    } else if (upgrade.secondaryCookieSynergy) {
+      mult *= upgrade.secondaryCookieSynergy;
     }
   }
   return mult;
@@ -185,12 +215,21 @@ export function createInitialGameState(now = Date.now()): GameState {
     offlineReport: null,
     settings: {
       muted: false,
+      muteInBackground: true,
       hapticsEnabled: true,
       animationIntensity: getDefaultAnimationIntensity(),
       newsTickerEnabled: true,
     },
     customization: createInitialCustomizationState(),
     empire: createInitialEmpireState(),
+    culture: createInitialCultureState(now),
+    activeBrainrotEvent: null,
+    collection: createInitialCollectionState(),
+    activeVaultHeist: null,
+    heistStats: createInitialHeistStatsState(),
+    multiverse: createInitialMultiverseState(),
+    broadcast: createInitialBroadcastState(now),
+    bakeoff: createInitialBakeoffLocalState(),
   };
 }
 
@@ -289,7 +328,7 @@ export function getGlobalUpgradeMultiplier(state: GameState): number {
 
 export function getActiveBuffMultiplier(
   state: GameState,
-  buffType: 'frenzy' | 'click_frenzy',
+  buffType: 'frenzy' | 'click_frenzy' | 'sponsor_boost',
   now = Date.now(),
 ): number {
   let multiplier = 1;
@@ -299,6 +338,54 @@ export function getActiveBuffMultiplier(
     }
   }
   return multiplier;
+}
+
+export function getCollectionMasteryMultiplier(state: GameState): number {
+  const count = state.collection?.discoveredCharmIds.length ?? 0;
+  return 1 + count * COLLECTION_MASTERY_BONUS_PER_CHARM;
+}
+
+export function getMultiverseRelicCpsMultiplier(state: GameState): number {
+  let bonus = 0;
+  for (const dimId of state.multiverse?.completedDimensionIds ?? []) {
+    const def = MULTIVERSE_DIMENSION_BY_ID[dimId];
+    if (def) bonus += def.relicPermanentCpsBonus;
+  }
+  return 1 + bonus;
+}
+
+export function getMultiverseRelicClickMultiplier(state: GameState): number {
+  let bonus = 0;
+  for (const dimId of state.multiverse?.completedDimensionIds ?? []) {
+    const def = MULTIVERSE_DIMENSION_BY_ID[dimId];
+    if (def) bonus += def.relicPermanentClickBonus;
+  }
+  return 1 + bonus;
+}
+
+export function getMultiverseRelicShardMultiplier(state: GameState): number {
+  let bonus = 0;
+  for (const dimId of state.multiverse?.completedDimensionIds ?? []) {
+    const def = MULTIVERSE_DIMENSION_BY_ID[dimId];
+    if (def) bonus += def.relicShardBonus;
+  }
+  return 1 + bonus;
+}
+
+export function getActiveDimensionDefinition(state: GameState) {
+  const dimId = state.multiverse?.activeDimensionId ?? 'prime_bakery';
+  return (
+    MULTIVERSE_DIMENSION_BY_ID[dimId] ?? MULTIVERSE_DIMENSION_BY_ID.prime_bakery
+  );
+}
+
+export function getActiveAlchemyMutation(
+  state: GameState,
+  now = Date.now(),
+): ActiveAlchemyMutation | null {
+  const mut = state.collection?.activeMutation ?? null;
+  if (!mut || mut.expiresAt <= now) return null;
+  return mut;
 }
 
 export function getBaseCookiesPerSecond(state: GameState): number {
@@ -312,19 +399,27 @@ export function getBaseCookiesPerSecond(state: GameState): number {
       getBuildingUpgradeMultiplier(state, building.id);
   }
 
+  const dim = getActiveDimensionDefinition(state);
+
   return (
     rawCps *
     getGlobalUpgradeMultiplier(state) *
     getAchievementMilkMultiplier(state) *
     getPrestigeMultiplier(state) *
-    getHQCookieSynergyMultiplier(state)
+    getHQCookieSynergyMultiplier(state) *
+    getCollectionMasteryMultiplier(state) *
+    getMultiverseRelicCpsMultiplier(state) *
+    dim.cpsMultiplier
   );
 }
 
 export function getCookiesPerSecond(state: GameState, now = Date.now()): number {
+  const mut = getActiveAlchemyMutation(state, now);
   return (
     getBaseCookiesPerSecond(state) *
-    getActiveBuffMultiplier(state, 'frenzy', now)
+    getActiveBuffMultiplier(state, 'frenzy', now) *
+    getActiveBuffMultiplier(state, 'sponsor_boost', now) *
+    (mut?.cpsMultiplier ?? 1)
   );
 }
 
@@ -335,17 +430,29 @@ export function getBuildingUnitCps(
 ): number {
   const def = BUILDING_BY_ID[buildingId];
   if (!def) return 0;
+  const dim = getActiveDimensionDefinition(state);
+  const mut = getActiveAlchemyMutation(state, now);
   return (
     def.baseCps *
     getBuildingUpgradeMultiplier(state, buildingId) *
     getGlobalUpgradeMultiplier(state) *
     getAchievementMilkMultiplier(state) *
     getPrestigeMultiplier(state) *
-    getActiveBuffMultiplier(state, 'frenzy', now)
+    getHQCookieSynergyMultiplier(state) *
+    getCollectionMasteryMultiplier(state) *
+    getMultiverseRelicCpsMultiplier(state) *
+    dim.cpsMultiplier *
+    getActiveBuffMultiplier(state, 'frenzy', now) *
+    getActiveBuffMultiplier(state, 'sponsor_boost', now) *
+    (mut?.cpsMultiplier ?? 1)
   );
 }
 
-export function getCookiesPerClick(state: GameState, now = Date.now()): number {
+function getClickUpgradeTotals(state: GameState): {
+  flatBonus: number;
+  clickMultiplier: number;
+  cpsPercent: number;
+} {
   let flatBonus = 0;
   let clickMultiplier = 1;
   let cpsPercent = 0;
@@ -361,12 +468,44 @@ export function getCookiesPerClick(state: GameState, now = Date.now()): number {
     }
   }
 
-  const baseCps = getCookiesPerSecond(state, now);
-  const rawClick =
-    (GAME_CONFIG.economy.baseCookiesPerClick + flatBonus + baseCps * cpsPercent) *
-    clickMultiplier *
+  return {flatBonus, clickMultiplier, cpsPercent};
+}
+
+export function getBaseCookiesPerClick(state: GameState): number {
+  const {flatBonus, clickMultiplier, cpsPercent} = getClickUpgradeTotals(state);
+  const dim = getActiveDimensionDefinition(state);
+  const baseCps = getBaseCookiesPerSecond(state);
+  const baseTapTerm =
+    (GAME_CONFIG.economy.baseCookiesPerClick + flatBonus) *
     getPrestigeMultiplier(state) *
     getHQCookieSynergyMultiplier(state) *
+    getCollectionMasteryMultiplier(state);
+  // cpsPercent already inherits global CpS multipliers via baseCps, so only apply tap-specific multipliers.
+  const rawClick =
+    (baseTapTerm + baseCps * cpsPercent) *
+    clickMultiplier *
+    getMultiverseRelicClickMultiplier(state) *
+    dim.clickMultiplier;
+
+  return Math.max(1, rawClick);
+}
+
+export function getCookiesPerClick(state: GameState, now = Date.now()): number {
+  const {flatBonus, clickMultiplier, cpsPercent} = getClickUpgradeTotals(state);
+  const dim = getActiveDimensionDefinition(state);
+  const mut = getActiveAlchemyMutation(state, now);
+  const currentCps = getCookiesPerSecond(state, now);
+  const baseTapTerm =
+    (GAME_CONFIG.economy.baseCookiesPerClick + flatBonus) *
+    getPrestigeMultiplier(state) *
+    getHQCookieSynergyMultiplier(state) *
+    getCollectionMasteryMultiplier(state);
+  const rawClick =
+    (baseTapTerm + currentCps * cpsPercent) *
+    clickMultiplier *
+    getMultiverseRelicClickMultiplier(state) *
+    dim.clickMultiplier *
+    (mut?.clickMultiplier ?? 1) *
     getActiveBuffMultiplier(state, 'click_frenzy', now);
 
   return Math.max(1, rawClick);
@@ -399,24 +538,33 @@ export function getAvailableUpgrades(state: GameState): UpgradeDefinition[] {
   ).sort((a, b) => a.cost - b.cost);
 }
 
-export function getTotalPotentialAuraShards(lifetimeCookiesBaked: number): number {
+export function getTotalPotentialAuraShards(
+  lifetimeCookiesBaked: number,
+  shardMultiplier = 1,
+): number {
   if (lifetimeCookiesBaked < GAME_CONFIG.economy.prestigeDivisor) return 0;
   return Math.floor(
-    Math.cbrt(lifetimeCookiesBaked / GAME_CONFIG.economy.prestigeDivisor),
+    Math.cbrt(lifetimeCookiesBaked / GAME_CONFIG.economy.prestigeDivisor) *
+      Math.max(1, shardMultiplier),
   );
 }
 
 export function getPendingAuraShards(state: GameState): number {
+  const shardMult = getMultiverseRelicShardMultiplier(state);
   const totalPotential = getTotalPotentialAuraShards(
     state.lifetimeCookiesBaked,
+    shardMult,
   );
   return Math.max(0, totalPotential - state.prestige.totalShardsEarned);
 }
 
 export function getCookiesForNextAuraShard(state: GameState): number {
+  const shardMult = Math.max(1, getMultiverseRelicShardMultiplier(state));
   const nextShardIndex =
     state.prestige.totalShardsEarned + getPendingAuraShards(state) + 1;
-  return Math.pow(nextShardIndex, 3) * GAME_CONFIG.economy.prestigeDivisor;
+  return Math.ceil(
+    Math.pow(nextShardIndex / shardMult, 3) * GAME_CONFIG.economy.prestigeDivisor,
+  );
 }
 
 export function formatCookies(value: number): string {
@@ -538,6 +686,53 @@ export class GameStore {
     });
   }
 
+  addTimedBuff(buff: ActiveBuff): void {
+    const prev = this.state;
+    const now = Date.now();
+    const activeBuffs = prev.activeBuffs.filter(
+      (b) => b.expiresAt > now && b.type !== buff.type,
+    );
+    activeBuffs.push(buff);
+    this.setState({
+      ...prev,
+      activeBuffs,
+    });
+  }
+
+  applyOfflineDoubleBoost(): boolean {
+    const prev = this.state;
+    const report = prev.offlineReport;
+    if (!report || report.doubledByAd) return false;
+    const extraCookies = Math.max(0, report.cookiesEarned);
+    const extraCash = Math.max(0, report.cashEarned ?? 0);
+    this.setState({
+      ...prev,
+      cookies: prev.cookies + extraCookies,
+      cookiesBakedThisRun: prev.cookiesBakedThisRun + extraCookies,
+      lifetimeCookiesBaked: prev.lifetimeCookiesBaked + extraCookies,
+      empire:
+        extraCash > 0
+          ? {
+              ...prev.empire,
+              finance: {
+                ...prev.empire.finance,
+                cash: prev.empire.finance.cash + extraCash,
+                lifetimeCashEarned:
+                  prev.empire.finance.lifetimeCashEarned + extraCash,
+              },
+            }
+          : prev.empire,
+      offlineReport: {
+        ...report,
+        cookiesEarned: report.cookiesEarned * 2,
+        cashEarned:
+          report.cashEarned !== undefined ? report.cashEarned * 2 : undefined,
+        doubledByAd: true,
+      },
+    });
+    return true;
+  }
+
   pruneExpiredBuffs(now: number): void {
     const prev = this.state;
     const remaining = prev.activeBuffs.filter((b) => b.expiresAt > now);
@@ -561,7 +756,10 @@ export class GameStore {
     });
   }
 
-  applyAscension(shardsGained: number): PrestigeState {
+  applyAscension(
+    shardsGained: number,
+    targetDimensionId: MultiverseDimensionId = 'prime_bakery',
+  ): PrestigeState {
     const prev = this.state;
     const nextPrestige: PrestigeState = {
       auraShards: prev.prestige.auraShards + shardsGained,
@@ -583,6 +781,10 @@ export class GameStore {
         : createHQPropertyInstance(prev.empire.brand.name);
     }
 
+    const nextDim =
+      MULTIVERSE_DIMENSION_BY_ID[targetDimensionId] ??
+      MULTIVERSE_DIMENSION_BY_ID.prime_bakery;
+
     this.setState({
       ...prev,
       cookies: 0,
@@ -591,8 +793,19 @@ export class GameStore {
       purchasedUpgradeIds: [],
       activeBuffs: [],
       activeGoldenCookie: null,
+      activeBrainrotEvent: null,
+      activeVaultHeist: null,
       offlineReport: null,
       prestige: nextPrestige,
+      collection: {
+        ...prev.collection,
+        activeMutation: null,
+        mutationCooldownEndsAt: 0,
+      },
+      multiverse: {
+        ...prev.multiverse,
+        activeDimensionId: nextDim.id,
+      },
       empire: {
         ...prev.empire,
         finance: {
@@ -1009,6 +1222,466 @@ export class GameStore {
         equippedBackgroundThemeId: id,
       },
     });
+  }
+
+  adjustAura(delta: number, reason: string, now = Date.now()): number {
+    if (!Number.isFinite(delta) || delta === 0) {
+      return this.state.culture.auraScore;
+    }
+    const prev = this.state;
+    const rounded = Math.round(delta);
+    const nextAura = prev.culture.auraScore + rounded;
+    const nextLog = [
+      {
+        id: `aura_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: now,
+        delta: rounded,
+        reason,
+      },
+      ...prev.culture.auraLog,
+    ].slice(0, 14);
+
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        auraScore: nextAura,
+        peakAura: Math.max(prev.culture.peakAura, nextAura),
+        lowestAura: Math.min(prev.culture.lowestAura, nextAura),
+        auraLog: nextLog,
+      },
+    });
+    return nextAura;
+  }
+
+  unlockBrainrotAwards(ids: string[]): string[] {
+    if (ids.length === 0) return [];
+    const prev = this.state;
+    const existing = new Set(prev.culture.unlockedAwardIds);
+    const additions = ids.filter((id) => !existing.has(id));
+    if (additions.length === 0) return [];
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        unlockedAwardIds: [...prev.culture.unlockedAwardIds, ...additions],
+        equippedTitleId: prev.culture.equippedTitleId ?? additions[0] ?? null,
+      },
+    });
+    return additions;
+  }
+
+  equipBrainrotTitle(awardId: string | null): void {
+    const prev = this.state;
+    if (
+      awardId !== null &&
+      !prev.culture.unlockedAwardIds.includes(awardId)
+    ) {
+      return;
+    }
+    if (prev.culture.equippedTitleId === awardId) return;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        equippedTitleId: awardId,
+      },
+    });
+  }
+
+  markRecoveredFromThrottle(): void {
+    const prev = this.state;
+    if (prev.culture.recoveredFromThrottle) return;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        recoveredFromThrottle: true,
+      },
+    });
+  }
+
+  updateRivalStage(rivalId: string, stage: number): void {
+    const prev = this.state;
+    if ((prev.culture.rivalStagesById[rivalId] ?? 0) >= stage) return;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        rivalStagesById: {
+          ...prev.culture.rivalStagesById,
+          [rivalId]: stage,
+        },
+      },
+    });
+  }
+
+  setActiveBrainrotEvent(event: ActiveBrainrotEvent | null): void {
+    this.setState({
+      ...this.state,
+      activeBrainrotEvent: event,
+    });
+  }
+
+  incrementEventsResolved(): void {
+    const prev = this.state;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        eventsResolvedCount: prev.culture.eventsResolvedCount + 1,
+      },
+    });
+  }
+
+  setPublishedPublicProfile(published: boolean): void {
+    const prev = this.state;
+    if (prev.culture.publishedPublicProfile === published) return;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        publishedPublicProfile: published,
+      },
+    });
+  }
+
+  syncWeeklyBaseline(totalBurntCookies: number, now = Date.now()): void {
+    const prev = this.state;
+    const currentWeek = getCurrentIsoWeekId(now);
+    if (prev.culture.weeklyBaseline.weekId === currentWeek) return;
+    this.setState({
+      ...prev,
+      culture: {
+        ...prev.culture,
+        weeklyBaseline: {
+          weekId: currentWeek,
+          startAura: prev.culture.auraScore,
+          startBurntCookies: totalBurntCookies,
+        },
+      },
+    });
+  }
+
+  hireEmployee(employee: EmployeeInstance, cashCost: number): void {
+    const prev = this.state;
+    if (prev.empire.employeesById[employee.id]) return;
+    this.setState({
+      ...prev,
+      empire: {
+        ...prev.empire,
+        finance: {
+          ...prev.empire.finance,
+          cash: Math.max(0, prev.empire.finance.cash - cashCost),
+        },
+        employeesById: {
+          ...prev.empire.employeesById,
+          [employee.id]: employee,
+        },
+      },
+    });
+  }
+
+  assignEmployee(employeeId: string, propertyId: string | null): void {
+    const prev = this.state;
+    const existing = prev.empire.employeesById[employeeId];
+    if (!existing || existing.assignedPropertyId === propertyId) return;
+    this.setState({
+      ...prev,
+      empire: {
+        ...prev.empire,
+        employeesById: {
+          ...prev.empire.employeesById,
+          [employeeId]: {
+            ...existing,
+            assignedPropertyId: propertyId,
+          },
+        },
+      },
+    });
+  }
+
+  recordEmployeeIncident(employeeId: string, logEntry: string): void {
+    const prev = this.state;
+    const existing = prev.empire.employeesById[employeeId];
+    if (!existing) return;
+    const recentLogs = [logEntry, ...(existing.recentLogs ?? [])].slice(0, 6);
+    this.setState({
+      ...prev,
+      empire: {
+        ...prev.empire,
+        employeesById: {
+          ...prev.empire.employeesById,
+          [employeeId]: {
+            ...existing,
+            incidentCount: (existing.incidentCount ?? 0) + 1,
+            recentLogs,
+          },
+        },
+      },
+    });
+  }
+
+  discoverCharms(charmIds: string[], markVintage = false): string[] {
+    if (charmIds.length === 0) return [];
+    const prev = this.state;
+    const existing = new Set(prev.collection.discoveredCharmIds);
+    const additions = charmIds.filter((id) => !existing.has(id));
+    if (additions.length === 0) return [];
+    const nextVintage = markVintage
+      ? Array.from(new Set([...prev.collection.vintageUnlockedIds, ...additions]))
+      : prev.collection.vintageUnlockedIds;
+    const nextEquipped = [...prev.collection.equippedCharmIds];
+    for (const id of additions) {
+      if (nextEquipped.length < MAX_EQUIPPED_CHARMS && !nextEquipped.includes(id)) {
+        nextEquipped.push(id);
+      }
+    }
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        discoveredCharmIds: [...prev.collection.discoveredCharmIds, ...additions],
+        equippedCharmIds: nextEquipped,
+        vintageUnlockedIds: nextVintage,
+      },
+    });
+    return additions;
+  }
+
+  toggleEquippedCharm(charmId: string): string[] | null {
+    const prev = this.state;
+    if (!prev.collection.discoveredCharmIds.includes(charmId)) return null;
+    const current = prev.collection.equippedCharmIds;
+    let next: string[];
+    if (current.includes(charmId)) {
+      next = current.filter((id) => id !== charmId);
+    } else if (current.length >= MAX_EQUIPPED_CHARMS) {
+      next = [...current.slice(1), charmId];
+    } else {
+      next = [...current, charmId];
+    }
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        equippedCharmIds: next,
+      },
+    });
+    return next;
+  }
+
+  unlockSecretFeats(secretIds: string[]): string[] {
+    if (secretIds.length === 0) return [];
+    const prev = this.state;
+    const existing = new Set(prev.collection.unlockedSecretIds);
+    const additions = secretIds.filter((id) => !existing.has(id));
+    if (additions.length === 0) return [];
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        unlockedSecretIds: [...prev.collection.unlockedSecretIds, ...additions],
+      },
+    });
+    return additions;
+  }
+
+  incrementTickerClicks(): number {
+    const prev = this.state;
+    const next = prev.collection.tickerClickCount + 1;
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        tickerClickCount: next,
+      },
+    });
+    return next;
+  }
+
+  startAlchemyMutation(
+    mutation: ActiveAlchemyMutation,
+    isNamedRecipe: boolean,
+    cooldownEndsAt: number,
+  ): boolean {
+    const prev = this.state;
+    const alreadyDiscovered = prev.collection.discoveredRecipeIds.includes(
+      mutation.recipeId,
+    );
+    const nextRecipes =
+      isNamedRecipe && !alreadyDiscovered
+        ? [...prev.collection.discoveredRecipeIds, mutation.recipeId]
+        : prev.collection.discoveredRecipeIds;
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        discoveredRecipeIds: nextRecipes,
+        activeMutation: mutation,
+        mutationCooldownEndsAt: cooldownEndsAt,
+      },
+    });
+    return isNamedRecipe && !alreadyDiscovered;
+  }
+
+  clearExpiredAlchemyMutation(now = Date.now()): string | null {
+    const prev = this.state;
+    const active = prev.collection.activeMutation;
+    if (!active || active.expiresAt > now) return null;
+    this.setState({
+      ...prev,
+      collection: {
+        ...prev.collection,
+        activeMutation: null,
+      },
+    });
+    return active.recipeId;
+  }
+
+  setActiveVaultHeist(heist: ActiveVaultHeist | null): void {
+    this.setState({
+      ...this.state,
+      activeVaultHeist: heist,
+    });
+  }
+
+  recordHeistCompletion(tier: number, totalLooted: number): void {
+    const prev = this.state;
+    this.setState({
+      ...prev,
+      activeVaultHeist: null,
+      heistStats: {
+        lifetimeCompleted: prev.heistStats.lifetimeCompleted + 1,
+        bestTier: Math.max(prev.heistStats.bestTier, tier),
+        totalVaultCookiesLooted:
+          prev.heistStats.totalVaultCookiesLooted + Math.max(0, totalLooted),
+      },
+    });
+  }
+
+  markDimensionCompleted(
+    dimensionId: MultiverseDimensionId,
+    relicId?: string,
+  ): boolean {
+    const prev = this.state;
+    if (prev.multiverse.completedDimensionIds.includes(dimensionId)) {
+      return false;
+    }
+    const nextRelics =
+      relicId && !prev.multiverse.unlockedRelicIds.includes(relicId)
+        ? [...prev.multiverse.unlockedRelicIds, relicId]
+        : prev.multiverse.unlockedRelicIds;
+    this.setState({
+      ...prev,
+      multiverse: {
+        ...prev.multiverse,
+        completedDimensionIds: [
+          ...prev.multiverse.completedDimensionIds,
+          dimensionId,
+        ],
+        unlockedRelicIds: nextRelics,
+      },
+    });
+    return true;
+  }
+
+  markBroadcastSeen(now = Date.now()): void {
+    const prev = this.state;
+    this.setState({
+      ...prev,
+      broadcast: {
+        lastSeenBroadcastAt: now,
+        digestOpensCount: prev.broadcast.digestOpensCount + 1,
+      },
+    });
+  }
+
+  optInBakeoffSeason(seasonId: string): void {
+    const prev = this.state;
+    if (prev.bakeoff.optedInSeasonId === seasonId) return;
+    this.setState({
+      ...prev,
+      bakeoff: {
+        ...createInitialBakeoffLocalState(),
+        optedInSeasonId: seasonId,
+        claimedGlobalRewardSeasonIds: prev.bakeoff.claimedGlobalRewardSeasonIds,
+      },
+    });
+  }
+
+  recordBakeoffProgress(cookiesDelta: number, goldensDelta = 0): void {
+    const prev = this.state;
+    if (!prev.bakeoff.optedInSeasonId) return;
+    if (cookiesDelta <= 0 && goldensDelta <= 0) return;
+    this.setState({
+      ...prev,
+      bakeoff: {
+        ...prev.bakeoff,
+        seasonCookiesDelta:
+          prev.bakeoff.seasonCookiesDelta + Math.max(0, cookiesDelta),
+        seasonGoldensDelta:
+          prev.bakeoff.seasonGoldensDelta + Math.max(0, goldensDelta),
+      },
+    });
+  }
+
+  commitBakeoffSync(
+    syncedCookiesAdded: number,
+    syncedGoldensAdded: number,
+    now = Date.now(),
+  ): void {
+    const prev = this.state;
+    this.setState({
+      ...prev,
+      bakeoff: {
+        ...prev.bakeoff,
+        seasonCookiesDelta: Math.max(
+          0,
+          prev.bakeoff.seasonCookiesDelta - syncedCookiesAdded,
+        ),
+        seasonGoldensDelta: Math.max(
+          0,
+          prev.bakeoff.seasonGoldensDelta - syncedGoldensAdded,
+        ),
+        syncedSeasonScore:
+          prev.bakeoff.syncedSeasonScore + Math.max(0, syncedCookiesAdded),
+        syncedSeasonGoldens:
+          prev.bakeoff.syncedSeasonGoldens + Math.max(0, syncedGoldensAdded),
+        lastSyncedAt: now,
+      },
+    });
+  }
+
+  claimBakeoffMilestone(milestoneId: string): boolean {
+    const prev = this.state;
+    if (prev.bakeoff.claimedMilestoneIds.includes(milestoneId)) return false;
+    this.setState({
+      ...prev,
+      bakeoff: {
+        ...prev.bakeoff,
+        claimedMilestoneIds: [...prev.bakeoff.claimedMilestoneIds, milestoneId],
+      },
+    });
+    return true;
+  }
+
+  claimBakeoffGlobalReward(seasonId: string): boolean {
+    const prev = this.state;
+    if (prev.bakeoff.claimedGlobalRewardSeasonIds.includes(seasonId)) {
+      return false;
+    }
+    this.setState({
+      ...prev,
+      bakeoff: {
+        ...prev.bakeoff,
+        claimedGlobalRewardSeasonIds: [
+          ...prev.bakeoff.claimedGlobalRewardSeasonIds,
+          seasonId,
+        ],
+      },
+    });
+    return true;
   }
 
   hydrate(loaded: GameState): void {

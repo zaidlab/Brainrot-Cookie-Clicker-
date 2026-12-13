@@ -1,8 +1,13 @@
+import {Sparkles} from 'lucide-react';
+import {useState} from 'react';
 import {formatCash, formatCookies, getGameKernel} from '../../core';
+import {requestRewardedAd} from '../../services/adService';
+import {isOnlineEligible} from '../../services/privacyService';
 import {ActionButton} from '../components/ActionButton';
 import {BottomSheet} from '../components/BottomSheet';
 import {CookieEmblemSvg} from '../components/GameArtIcons';
 import {useGameState} from '../hooks/useGameState';
+import {usePrivacyState} from '../hooks/usePrivacyState';
 
 function formatDuration(seconds: number): string {
   const hrs = Math.floor(seconds / 3600);
@@ -15,8 +20,28 @@ function formatDuration(seconds: number): string {
 
 export function OfflineEarningsBanner() {
   const state = useGameState();
+  const privacy = usePrivacyState();
   const kernel = getGameKernel();
   const report = state.offlineReport;
+  const [boosting, setBoosting] = useState(false);
+  const [adFeedback, setAdFeedback] = useState<string | null>(null);
+  const adsAllowed = isOnlineEligible(privacy) && privacy.rewardedAdsConsent;
+
+  const handleDoubleEarnings = async () => {
+    if (boosting || !report || report.doubledByAd || !adsAllowed) return;
+    setBoosting(true);
+    setAdFeedback(null);
+    try {
+      const res = await requestRewardedAd('offline_2x');
+      if (res.completed) {
+        kernel.doubleOfflineEarnings();
+      } else {
+        setAdFeedback(res.reason ?? 'Sponsor break was skipped.');
+      }
+    } finally {
+      setBoosting(false);
+    }
+  };
 
   return (
     <BottomSheet
@@ -37,7 +62,9 @@ export function OfflineEarningsBanner() {
           <div className="toy-card flex flex-col items-center rounded-2xl bg-[#FFF5CF] p-4 text-center">
             <CookieEmblemSvg className="h-12 w-12" />
             <p className="mt-1 font-display text-xs font-bold uppercase tracking-wider text-[#6E4731]">
-              Offline Cookies Baked
+              {report.doubledByAd
+                ? 'Offline Cookies Baked (2× Boosted!)'
+                : 'Offline Cookies Baked'}
             </p>
             <p className="mt-0.5 font-display tabular-nums text-3xl font-bold text-[#3B2114]">
               +{formatCookies(report.cookiesEarned)}
@@ -85,13 +112,38 @@ export function OfflineEarningsBanner() {
               )}
           </div>
 
-          <ActionButton
-            variant="buy"
-            className="w-full"
-            onClick={() => kernel.dismissOfflineReport()}
-          >
-            Collect Earnings
-          </ActionButton>
+          <div className="space-y-2">
+            {!report.doubledByAd && adsAllowed && (
+              <ActionButton
+                variant="golden"
+                disabled={boosting}
+                className="w-full"
+                onClick={() => void handleDoubleEarnings()}
+              >
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                {boosting
+                  ? 'Loading Sponsor Break...'
+                  : '2× Offline Earnings (Sponsor Break)'}
+              </ActionButton>
+            )}
+
+            {adFeedback && (
+              <p className="text-center text-xs font-bold text-[#9A5300]">
+                {adFeedback}
+              </p>
+            )}
+
+            <ActionButton
+              variant="buy"
+              className="w-full"
+              onClick={() => {
+                setAdFeedback(null);
+                kernel.dismissOfflineReport();
+              }}
+            >
+              Collect Earnings
+            </ActionButton>
+          </div>
         </div>
       )}
     </BottomSheet>

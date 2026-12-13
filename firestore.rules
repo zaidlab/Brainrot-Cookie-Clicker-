@@ -48,6 +48,19 @@ service cloud.firestore {
         (mode != 'anonymous' || name == 'Anonymous Baker');
     }
 
+    function isValidBakeryName(name) {
+      return name is string &&
+        name.size() >= 2 &&
+        name.size() <= 28 &&
+        name.matches('^[a-zA-Z0-9 _\\-\'.!]+$');
+    }
+
+    function isValidEquippedTitle(title) {
+      return title is string &&
+        title.size() <= 32 &&
+        title.matches('^[a-zA-Z0-9 _\\-\'.!]*$');
+    }
+
     function isValidQuoteShape(data) {
       return data.text is string &&
         data.text.size() >= 6 &&
@@ -65,6 +78,9 @@ service cloud.firestore {
         data.reportCount is int &&
         data.reportCount >= 0 &&
         data.reportCount <= 1000 &&
+        (!('upvoteCount' in data) || (data.upvoteCount is int && data.upvoteCount >= 0 && data.upvoteCount <= 100000)) &&
+        (!('featured' in data) || data.featured is bool) &&
+        (!('featuredAt' in data) || data.featuredAt is timestamp) &&
         data.createdAt is timestamp &&
         (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
         (!('reviewedByUid' in data) || (data.reviewedByUid is string && isValidId(data.reviewedByUid))) &&
@@ -90,12 +106,14 @@ service cloud.firestore {
           'publicAuthorName',
           'status',
           'reportCount',
+          'upvoteCount',
           'createdAt'
         ]) &&
         isValidQuoteShape(data) &&
         data.authorUid == request.auth.uid &&
         data.status == 'pending' &&
         data.reportCount == 0 &&
+        (!('upvoteCount' in data) || data.upvoteCount == 0) &&
         data.createdAt == request.time;
     }
 
@@ -118,6 +136,9 @@ service cloud.firestore {
           'publicAuthorName',
           'status',
           'reportCount',
+          'upvoteCount',
+          'featured',
+          'featuredAt',
           'createdAt',
           'reviewedAt',
           'reviewedByUid',
@@ -179,6 +200,313 @@ service cloud.firestore {
         isValidQuoteReportShape(data);
     }
 
+    function isValidQuoteVote(data) {
+      return data.keys().hasAll(['quoteId', 'voterUid', 'createdAt']) &&
+        data.keys().hasOnly(['quoteId', 'voterUid', 'createdAt']) &&
+        data.quoteId is string &&
+        isValidId(data.quoteId) &&
+        data.voterUid is string &&
+        isValidId(data.voterUid) &&
+        data.voterUid == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidStampCounts(counts) {
+      return counts is map &&
+        counts.keys().hasAll([
+          'let_him_bake',
+          'immaculate_aura',
+          'health_inspector',
+          'solid_six_seven',
+          'certified_menace'
+        ]) &&
+        counts.keys().hasOnly([
+          'let_him_bake',
+          'immaculate_aura',
+          'health_inspector',
+          'solid_six_seven',
+          'certified_menace'
+        ]) &&
+        counts.let_him_bake is int && counts.let_him_bake >= 0 && counts.let_him_bake <= 100000 &&
+        counts.immaculate_aura is int && counts.immaculate_aura >= 0 && counts.immaculate_aura <= 100000 &&
+        counts.health_inspector is int && counts.health_inspector >= 0 && counts.health_inspector <= 100000 &&
+        counts.solid_six_seven is int && counts.solid_six_seven >= 0 && counts.solid_six_seven <= 100000 &&
+        counts.certified_menace is int && counts.certified_menace >= 0 && counts.certified_menace <= 100000;
+    }
+
+    function isZeroStampCounts(counts) {
+      return isValidStampCounts(counts) &&
+        counts.let_him_bake == 0 &&
+        counts.immaculate_aura == 0 &&
+        counts.health_inspector == 0 &&
+        counts.solid_six_seven == 0 &&
+        counts.certified_menace == 0;
+    }
+
+    function isSingleStampIncrement(beforeCounts, afterCounts, stampId) {
+      return isValidStampCounts(afterCounts) &&
+        stampId in [
+          'let_him_bake',
+          'immaculate_aura',
+          'health_inspector',
+          'solid_six_seven',
+          'certified_menace'
+        ] &&
+        afterCounts.diff(beforeCounts).affectedKeys().hasOnly([stampId]) &&
+        afterCounts[stampId] == beforeCounts[stampId] + 1;
+    }
+
+    function isValidPublicBakeryShape(data) {
+      return data.keys().hasAll([
+          'uid',
+          'bakeryName',
+          'logoId',
+          'themeId',
+          'equippedTitle',
+          'auraScore',
+          'auraRank',
+          'reputationStars',
+          'lifetimeCookies',
+          'lifetimeBurntCookies',
+          'factoriesOwned',
+          'stampCounts',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'bakeryName',
+          'logoId',
+          'themeId',
+          'equippedTitle',
+          'auraScore',
+          'auraRank',
+          'reputationStars',
+          'lifetimeCookies',
+          'lifetimeBurntCookies',
+          'factoriesOwned',
+          'stampCounts',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        isValidBakeryName(data.bakeryName) &&
+        data.logoId in [
+          'golden_cookie',
+          'crown_whisk',
+          'oven_flame',
+          'donut_blimp',
+          'crumb_gremlin',
+          'sugar_star',
+          'aura_crown',
+          'certified_goat'
+        ] &&
+        data.themeId in [
+          'strawberry_glaze',
+          'honey_butter',
+          'mint_cream',
+          'berry_royale',
+          'mythic_gold'
+        ] &&
+        isValidEquippedTitle(data.equippedTitle) &&
+        data.auraScore is int &&
+        data.auraScore >= -1000000 &&
+        data.auraScore <= 1000000 &&
+        data.auraRank is string &&
+        data.auraRank.size() >= 2 &&
+        data.auraRank.size() <= 32 &&
+        data.auraRank.matches('^[a-zA-Z0-9 _\\-]+$') &&
+        data.reputationStars is int &&
+        data.reputationStars >= 1 &&
+        data.reputationStars <= 5 &&
+        data.lifetimeCookies is number &&
+        data.lifetimeCookies >= 0 &&
+        data.lifetimeCookies <= 1000000000000000 &&
+        data.lifetimeBurntCookies is number &&
+        data.lifetimeBurntCookies >= 0 &&
+        data.lifetimeBurntCookies <= 1000000000000000 &&
+        data.factoriesOwned is int &&
+        data.factoriesOwned >= 0 &&
+        data.factoriesOwned <= 10 &&
+        isValidStampCounts(data.stampCounts) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBakeryStamp(data) {
+      return data.keys().hasAll(['targetUid', 'voterUid', 'stampId', 'createdAt']) &&
+        data.keys().hasOnly(['targetUid', 'voterUid', 'stampId', 'createdAt']) &&
+        data.targetUid is string &&
+        isValidId(data.targetUid) &&
+        data.voterUid is string &&
+        isValidId(data.voterUid) &&
+        data.voterUid == request.auth.uid &&
+        data.targetUid != request.auth.uid &&
+        data.stampId in [
+          'let_him_bake',
+          'immaculate_aura',
+          'health_inspector',
+          'solid_six_seven',
+          'certified_menace'
+        ] &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidWeeklySnapshot(data) {
+      return data.keys().hasAll([
+          'weekId',
+          'uid',
+          'bakeryName',
+          'equippedTitle',
+          'weeklyAura',
+          'weeklyBurntCookies',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'weekId',
+          'uid',
+          'bakeryName',
+          'equippedTitle',
+          'weeklyAura',
+          'weeklyBurntCookies',
+          'updatedAt'
+        ]) &&
+        data.weekId is string &&
+        data.weekId.matches('^20[0-9]{2}-W[0-5][0-9]$') &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        isValidBakeryName(data.bakeryName) &&
+        isValidEquippedTitle(data.equippedTitle) &&
+        data.weeklyAura is int &&
+        data.weeklyAura >= -1000000 &&
+        data.weeklyAura <= 1000000 &&
+        data.weeklyBurntCookies is number &&
+        data.weeklyBurntCookies >= 0 &&
+        data.weeklyBurntCookies <= 1000000000000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function maxBakeoffDelta(bracket) {
+      return bracket == 'titan' ? 25000000000 : (bracket == 'rising' ? 500000000 : 25000000);
+    }
+
+    function isValidBakeoffSeasonShape(data) {
+      return data.keys().hasAll([
+          'seasonId',
+          'title',
+          'globalTargetCookies',
+          'globalCookiesTotal',
+          'participantsCount',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'seasonId',
+          'title',
+          'globalTargetCookies',
+          'globalCookiesTotal',
+          'participantsCount',
+          'updatedAt'
+        ]) &&
+        data.seasonId is string &&
+        data.seasonId.size() >= 3 &&
+        data.seasonId.size() <= 64 &&
+        data.seasonId.matches('^[a-z0-9_\\-]+$') &&
+        data.title is string &&
+        data.title.size() >= 3 &&
+        data.title.size() <= 64 &&
+        hasNoUnsafeMarkupOrLinks(data.title) &&
+        data.globalTargetCookies is int &&
+        data.globalTargetCookies >= 1000 &&
+        data.globalTargetCookies <= 1000000000000000 &&
+        data.globalCookiesTotal is int &&
+        data.globalCookiesTotal >= 0 &&
+        data.globalCookiesTotal <= 1000000000000000 &&
+        data.participantsCount is int &&
+        data.participantsCount >= 0 &&
+        data.participantsCount <= 10000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBakeoffEntryShape(data) {
+      return data.keys().hasAll([
+          'seasonId',
+          'uid',
+          'bakeryName',
+          'logoId',
+          'bracket',
+          'score',
+          'goldenCount',
+          'lastSubmitAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'seasonId',
+          'uid',
+          'bakeryName',
+          'logoId',
+          'bracket',
+          'score',
+          'goldenCount',
+          'lastSubmitAt',
+          'updatedAt'
+        ]) &&
+        data.seasonId is string &&
+        data.seasonId.size() >= 3 &&
+        data.seasonId.size() <= 64 &&
+        data.seasonId.matches('^[a-z0-9_\\-]+$') &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        isValidBakeryName(data.bakeryName) &&
+        data.logoId in [
+          'golden_cookie',
+          'crown_whisk',
+          'oven_flame',
+          'donut_blimp',
+          'crumb_gremlin',
+          'sugar_star',
+          'aura_crown',
+          'certified_goat'
+        ] &&
+        data.bracket in ['fresh', 'rising', 'titan'] &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.score <= 1000000000000000 &&
+        data.goldenCount is int &&
+        data.goldenCount >= 0 &&
+        data.goldenCount <= 1000000 &&
+        data.lastSubmitAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivacyProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'ageBand',
+          'policyVersion',
+          'analyticsConsent',
+          'rewardedAdsConsent',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'ageBand',
+          'policyVersion',
+          'analyticsConsent',
+          'rewardedAdsConsent',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.ageBand == 'eligible_13_plus' &&
+        data.policyVersion is string &&
+        data.policyVersion.size() >= 3 &&
+        data.policyVersion.size() <= 16 &&
+        data.policyVersion.matches('^[0-9]{4}\\.[0-9]+$') &&
+        data.analyticsConsent is bool &&
+        data.rewardedAdsConsent is bool &&
+        data.updatedAt is timestamp;
+    }
+
     match /communityQuotes/{quoteId} {
       allow get: if isValidId(quoteId) && (
         existing().status == 'approved' ||
@@ -207,10 +535,10 @@ service cloud.firestore {
         incoming().normalizedHash == existing().normalizedHash &&
         incoming().attributionMode == existing().attributionMode &&
         incoming().publicAuthorName == existing().publicAuthorName && (
-          // Action 1: Admin moderation (approve, reject, remove, clear reports)
+          // Action 1: Admin moderation & Quote of the Day pinning
           (
             isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedByUid', 'rejectionReason', 'reportCount']) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedByUid', 'rejectionReason', 'reportCount', 'featured', 'featuredAt']) &&
             incoming().reviewedAt == request.time &&
             incoming().reviewedByUid == request.auth.uid
           ) ||
@@ -222,6 +550,15 @@ service cloud.firestore {
             incoming().reportCount == existing().reportCount + 1 &&
             !exists(/databases/$(database)/documents/quoteReports/$(quoteId + '_' + request.auth.uid)) &&
             existsAfter(/databases/$(database)/documents/quoteReports/$(quoteId + '_' + request.auth.uid))
+          ) ||
+          // Action 3: Verified user single-use atomic upvote increment on an approved quote
+          (
+            existing().status == 'approved' &&
+            incoming().status == 'approved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['upvoteCount']) &&
+            incoming().upvoteCount == existing().get('upvoteCount', 0) + 1 &&
+            !exists(/databases/$(database)/documents/quoteVotes/$(quoteId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/quoteVotes/$(quoteId + '_' + request.auth.uid))
           )
         );
 
@@ -324,12 +661,265 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(reportId);
     }
 
+    match /quoteVotes/{voteId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(voteId) &&
+        (isAdmin() || existing().voterUid == request.auth.uid);
+
+      allow list: if isVerifiedUser() &&
+        (isAdmin() || existing().voterUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(voteId) &&
+        isValidQuoteVote(incoming()) &&
+        voteId == incoming().quoteId + '_' + request.auth.uid &&
+        !exists(/databases/$(database)/documents/quoteVotes/$(voteId)) &&
+        exists(/databases/$(database)/documents/communityQuotes/$(incoming().quoteId)) &&
+        get(/databases/$(database)/documents/communityQuotes/$(incoming().quoteId)).data.status == 'approved';
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(voteId);
+    }
+
+    match /publicBakeries/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidPublicBakeryShape(incoming()) &&
+        incoming().uid == userId &&
+        isZeroStampCounts(incoming().stampCounts) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidPublicBakeryShape(incoming()) &&
+        incoming().uid == existing().uid && (
+          // Action 1: Owner updates their own public bakery card (stampCounts immutable by owner)
+          (
+            request.auth.uid == userId &&
+            incoming().stampCounts == existing().stampCounts &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'bakeryName',
+              'logoId',
+              'themeId',
+              'equippedTitle',
+              'auraScore',
+              'auraRank',
+              'reputationStars',
+              'lifetimeCookies',
+              'lifetimeBurntCookies',
+              'factoriesOwned',
+              'updatedAt'
+            ]) &&
+            incoming().updatedAt == request.time
+          ) ||
+          // Action 2: Verified visitor places one atomic preset Bakery Stamp
+          (
+            request.auth.uid != userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stampCounts']) &&
+            !exists(/databases/$(database)/documents/bakeryStamps/$(userId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/bakeryStamps/$(userId + '_' + request.auth.uid)) &&
+            isSingleStampIncrement(
+              existing().stampCounts,
+              incoming().stampCounts,
+              getAfter(/databases/$(database)/documents/bakeryStamps/$(userId + '_' + request.auth.uid)).data.stampId
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+    }
+
+    match /bakeryStamps/{stampId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(stampId) &&
+        (isAdmin() || existing().voterUid == request.auth.uid || existing().targetUid == request.auth.uid);
+
+      allow list: if isVerifiedUser() &&
+        (isAdmin() || existing().voterUid == request.auth.uid || existing().targetUid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(stampId) &&
+        isValidBakeryStamp(incoming()) &&
+        stampId == incoming().targetUid + '_' + request.auth.uid &&
+        !exists(/databases/$(database)/documents/bakeryStamps/$(stampId)) &&
+        exists(/databases/$(database)/documents/publicBakeries/$(incoming().targetUid));
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(stampId);
+    }
+
+    match /weeklySnapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(snapshotId) &&
+        isValidWeeklySnapshot(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        snapshotId == incoming().weekId + '_' + request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/publicBakeries/$(request.auth.uid));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(snapshotId) &&
+        isValidWeeklySnapshot(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().weekId == existing().weekId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'bakeryName',
+          'equippedTitle',
+          'weeklyAura',
+          'weeklyBurntCookies',
+          'updatedAt'
+        ]) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(snapshotId) &&
+        (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /bakeoffSeasons/{seasonId} {
+      allow get: if isValidId(seasonId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(seasonId) &&
+        isValidBakeoffSeasonShape(incoming()) &&
+        incoming().seasonId == seasonId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            seasonId == 'season_butter_crisis' &&
+            incoming().globalTargetCookies == 5000000 &&
+            incoming().participantsCount == 1 &&
+            !exists(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)) &&
+            incoming().globalCookiesTotal == getAfter(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)).data.score
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(seasonId) &&
+        isValidBakeoffSeasonShape(incoming()) &&
+        incoming().seasonId == existing().seasonId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            incoming().title == existing().title &&
+            incoming().globalTargetCookies == existing().globalTargetCookies &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['globalCookiesTotal', 'participantsCount', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)) && (
+              (
+                !exists(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)) &&
+                incoming().participantsCount == existing().participantsCount + 1 &&
+                incoming().globalCookiesTotal == existing().globalCookiesTotal + getAfter(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)).data.score
+              ) || (
+                exists(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)) &&
+                incoming().participantsCount == existing().participantsCount &&
+                incoming().globalCookiesTotal == existing().globalCookiesTotal + (
+                  getAfter(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)).data.score -
+                  get(/databases/$(database)/documents/bakeoffEntries/$(seasonId + '_' + request.auth.uid)).data.score
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(seasonId);
+    }
+
+    match /bakeoffEntries/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidBakeoffEntryShape(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        entryId == incoming().seasonId + '_' + request.auth.uid &&
+        incoming().score <= maxBakeoffDelta(incoming().bracket) &&
+        incoming().goldenCount <= 500 &&
+        incoming().lastSubmitAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        isValidBakeoffEntryShape(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().seasonId == existing().seasonId &&
+        incoming().score >= existing().score &&
+        incoming().score <= existing().score + maxBakeoffDelta(incoming().bracket) &&
+        incoming().goldenCount >= existing().goldenCount &&
+        incoming().goldenCount <= existing().goldenCount + 500 &&
+        request.time >= existing().lastSubmitAt + duration.value(20, 's') &&
+        incoming().lastSubmitAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(entryId) &&
+        (existing().uid == request.auth.uid || isAdmin());
+    }
+
     match /admins/{userId} {
       allow get: if isVerifiedUser() &&
         isValidId(userId) &&
         (request.auth.uid == userId || isAdmin());
 
       allow list, create, update, delete: if false;
+    }
+
+    match /userPrivacyProfiles/{userId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserPrivacyProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserPrivacyProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().ageBand == existing().ageBand &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'policyVersion',
+          'analyticsConsent',
+          'rewardedAdsConsent',
+          'updatedAt'
+        ]) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+    }
+
+    match /entitlements/{userId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+
+      allow list, create, update, delete: if false;
+    }
+
+    match /purchaseLedger/{txId} {
+      allow get, list, create, update, delete: if false;
     }
   }
 }

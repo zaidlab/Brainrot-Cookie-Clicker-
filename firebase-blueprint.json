@@ -2,7 +2,7 @@
   "entities": {
     "CommunityQuote": {
       "title": "Community Quote",
-      "description": "A moderated player-submitted humorous quote for the Brainrot Cookie Clicker community board and news ticker.",
+      "description": "A moderated player-submitted humorous quote for the Brainrot Cookie Clicker community board and SNN ticker.",
       "type": "object",
       "properties": {
         "text": {
@@ -47,6 +47,19 @@
           "type": "integer",
           "description": "Number of verified player reports against this approved quote."
         },
+        "upvoteCount": {
+          "type": "integer",
+          "description": "Number of verified player upvotes on this approved quote."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Admin-controlled Quote of the Day pin flag."
+        },
+        "featuredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when an admin pinned this quote."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -88,22 +101,19 @@
       "properties": {
         "quoteId": {
           "type": "string",
-          "description": "Referenced community quote document ID.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "authorUid": {
           "type": "string",
-          "description": "Firebase Auth UID of the submitter who created this fingerprint.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the fingerprint was claimed."
+          "format": "date-time"
         }
       },
       "required": ["quoteId", "authorUid", "createdAt"]
@@ -115,24 +125,20 @@
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Firebase Auth UID matching the document ID.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "lastSubmittedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the user's most recent quote submission."
+          "format": "date-time"
         },
         "windowStartedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the current 24-hour quota window began."
+          "format": "date-time"
         },
         "dailyCount": {
-          "type": "integer",
-          "description": "Number of quotes submitted inside the current 24-hour window (1 to 5)."
+          "type": "integer"
         }
       },
       "required": ["userId", "lastSubmittedAt", "windowStartedAt", "dailyCount"]
@@ -144,53 +150,363 @@
       "properties": {
         "quoteId": {
           "type": "string",
-          "description": "ID of the reported approved quote.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "reporterUid": {
           "type": "string",
-          "description": "Firebase Auth UID of the reporting player.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "reason": {
           "type": "string",
-          "description": "Structured report category.",
           "enum": ["spam", "inappropriate", "pii", "off_topic"]
         },
         "details": {
           "type": "string",
-          "description": "Optional brief context from the reporter.",
           "maxLength": 120,
           "pattern": "^[^<>]*$"
         },
         "status": {
           "type": "string",
-          "description": "Whether the report is awaiting review or resolved.",
           "enum": ["open", "resolved"]
         },
         "createdAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the report was filed."
+          "format": "date-time"
         },
         "resolvedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when an admin resolved the report."
+          "format": "date-time"
         },
         "resolvedByUid": {
           "type": "string",
-          "description": "Admin UID who resolved the report.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         }
       },
       "required": ["quoteId", "reporterUid", "reason", "status", "createdAt"]
+    },
+    "QuoteVote": {
+      "title": "Quote Upvote",
+      "description": "Deterministic single-use upvote receipt keyed by quoteId_voterUid.",
+      "type": "object",
+      "properties": {
+        "quoteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["quoteId", "voterUid", "createdAt"]
+    },
+    "PublicBakeryProfile": {
+      "title": "Public Bakery Profile",
+      "description": "Opt-in public bakery showcase card for leaderboards and preset Bakery Stamps. Never contains email or private PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bakeryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 28,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]+$"
+        },
+        "logoId": {
+          "type": "string",
+          "enum": [
+            "golden_cookie",
+            "crown_whisk",
+            "oven_flame",
+            "donut_blimp",
+            "crumb_gremlin",
+            "sugar_star",
+            "aura_crown",
+            "certified_goat"
+          ]
+        },
+        "themeId": {
+          "type": "string",
+          "enum": [
+            "strawberry_glaze",
+            "honey_butter",
+            "mint_cream",
+            "berry_royale",
+            "mythic_gold"
+          ]
+        },
+        "equippedTitle": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]*$"
+        },
+        "auraScore": {
+          "type": "integer"
+        },
+        "auraRank": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-]+$"
+        },
+        "reputationStars": {
+          "type": "integer"
+        },
+        "lifetimeCookies": {
+          "type": "number"
+        },
+        "lifetimeBurntCookies": {
+          "type": "number"
+        },
+        "factoriesOwned": {
+          "type": "integer"
+        },
+        "stampCounts": {
+          "type": "object",
+          "properties": {
+            "let_him_bake": {"type": "integer"},
+            "immaculate_aura": {"type": "integer"},
+            "health_inspector": {"type": "integer"},
+            "solid_six_seven": {"type": "integer"},
+            "certified_menace": {"type": "integer"}
+          },
+          "required": [
+            "let_him_bake",
+            "immaculate_aura",
+            "health_inspector",
+            "solid_six_seven",
+            "certified_menace"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "bakeryName",
+        "logoId",
+        "themeId",
+        "equippedTitle",
+        "auraScore",
+        "auraRank",
+        "reputationStars",
+        "lifetimeCookies",
+        "lifetimeBurntCookies",
+        "factoriesOwned",
+        "stampCounts",
+        "updatedAt"
+      ]
+    },
+    "BakeryStamp": {
+      "title": "Bakery Stamp Reaction",
+      "description": "Deterministic single-use preset reaction stamp from a verified visitor onto an opt-in public bakery.",
+      "type": "object",
+      "properties": {
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stampId": {
+          "type": "string",
+          "enum": [
+            "let_him_bake",
+            "immaculate_aura",
+            "health_inspector",
+            "solid_six_seven",
+            "certified_menace"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["targetUid", "voterUid", "stampId", "createdAt"]
+    },
+    "WeeklySnapshot": {
+      "title": "Weekly Community Snapshot",
+      "description": "Opt-in ISO-week progress snapshot powering real Weekly SNN Community Awards.",
+      "type": "object",
+      "properties": {
+        "weekId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^20[0-9]{2}-W[0-5][0-9]$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bakeryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 28,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]+$"
+        },
+        "equippedTitle": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]*$"
+        },
+        "weeklyAura": {
+          "type": "integer"
+        },
+        "weeklyBurntCookies": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "weekId",
+        "uid",
+        "bakeryName",
+        "equippedTitle",
+        "weeklyAura",
+        "weeklyBurntCookies",
+        "updatedAt"
+      ]
+    },
+    "BakeoffSeason": {
+      "title": "Great Brainrot Bakeoff Season",
+      "description": "Shared global community progress document for a seasonal Great Brainrot Bakeoff event.",
+      "type": "object",
+      "properties": {
+        "seasonId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[^<>]+$"
+        },
+        "globalTargetCookies": {
+          "type": "integer"
+        },
+        "globalCookiesTotal": {
+          "type": "integer"
+        },
+        "participantsCount": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "seasonId",
+        "title",
+        "globalTargetCookies",
+        "globalCookiesTotal",
+        "participantsCount",
+        "updatedAt"
+      ]
+    },
+    "BakeoffEntry": {
+      "title": "Bakeoff Player Entry",
+      "description": "Fair bracket-segmented seasonal contribution keyed deterministically by seasonId_uid. Zero PII.",
+      "type": "object",
+      "properties": {
+        "seasonId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bakeryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 28,
+          "pattern": "^[a-zA-Z0-9 _\\-'.!]+$"
+        },
+        "logoId": {
+          "type": "string",
+          "enum": [
+            "golden_cookie",
+            "crown_whisk",
+            "oven_flame",
+            "donut_blimp",
+            "crumb_gremlin",
+            "sugar_star",
+            "aura_crown",
+            "certified_goat"
+          ]
+        },
+        "bracket": {
+          "type": "string",
+          "enum": ["fresh", "rising", "titan"]
+        },
+        "score": {
+          "type": "integer"
+        },
+        "goldenCount": {
+          "type": "integer"
+        },
+        "lastSubmitAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "seasonId",
+        "uid",
+        "bakeryName",
+        "logoId",
+        "bracket",
+        "score",
+        "goldenCount",
+        "lastSubmitAt",
+        "updatedAt"
+      ]
     },
     "AdminRecord": {
       "title": "Admin Record",
@@ -199,16 +515,114 @@
       "properties": {
         "grantedAt": {
           "type": "string",
-          "format": "date-time",
-          "description": "Timestamp when admin role was granted."
+          "format": "date-time"
         },
         "note": {
           "type": "string",
-          "description": "Optional note about the moderator role.",
           "maxLength": 120
         }
       },
       "required": ["grantedAt"]
+    },
+    "UserPrivacyProfile": {
+      "title": "User Privacy & Consent Profile",
+      "description": "Minimal age eligibility band and consent preferences for signed-in 13+ accounts. Never stores birth dates or PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ageBand": {
+          "type": "string",
+          "enum": ["eligible_13_plus"]
+        },
+        "policyVersion": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}\\.[0-9]+$"
+        },
+        "analyticsConsent": {
+          "type": "boolean"
+        },
+        "rewardedAdsConsent": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "ageBand",
+        "policyVersion",
+        "analyticsConsent",
+        "rewardedAdsConsent",
+        "updatedAt"
+      ]
+    },
+    "PlayerEntitlements": {
+      "title": "Server-Authoritative Player Entitlements",
+      "description": "Read-only client snapshot of verified permanent cosmetics and capped booster token balances. Writable only by server billing verification.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownedProductIds": {
+          "type": "array"
+        },
+        "consumableBalances": {
+          "type": "object"
+        },
+        "dailyPaidBoostMinutesUsed": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "ownedProductIds", "consumableBalances", "updatedAt"]
+    },
+    "PurchaseLedgerRecord": {
+      "title": "Idempotent Billing Ledger Record",
+      "description": "Server-only billing verification record preventing duplicate grants and supporting refund revocation.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google_play_digital_goods", "stripe_web"]
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked", "refunded"]
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "provider", "productId", "status", "verifiedAt"]
     }
   },
   "firestore": {
@@ -228,9 +642,45 @@
       "schema": {"$ref": "#/entities/QuoteReport"},
       "description": "Player reports against approved quotes, keyed deterministically by quoteId_reporterUid."
     },
+    "/quoteVotes/{voteId}": {
+      "schema": {"$ref": "#/entities/QuoteVote"},
+      "description": "Single-use quote upvotes keyed deterministically by quoteId_voterUid."
+    },
+    "/publicBakeries/{userId}": {
+      "schema": {"$ref": "#/entities/PublicBakeryProfile"},
+      "description": "Opt-in public bakery profile cards with zero PII."
+    },
+    "/bakeryStamps/{stampId}": {
+      "schema": {"$ref": "#/entities/BakeryStamp"},
+      "description": "Single-use preset Bakery Stamp reactions keyed deterministically by targetUid_voterUid."
+    },
+    "/weeklySnapshots/{snapshotId}": {
+      "schema": {"$ref": "#/entities/WeeklySnapshot"},
+      "description": "Opt-in weekly community award snapshots keyed deterministically by weekId_uid."
+    },
+    "/bakeoffSeasons/{seasonId}": {
+      "schema": {"$ref": "#/entities/BakeoffSeason"},
+      "description": "Shared global progress bar totals for seasonal Great Brainrot Bakeoff events."
+    },
+    "/bakeoffEntries/{entryId}": {
+      "schema": {"$ref": "#/entities/BakeoffEntry"},
+      "description": "Opt-in Ascension-bracket seasonal entries keyed deterministically by seasonId_uid with bounded monotonic increments and 20s server-time rate limits."
+    },
     "/admins/{userId}": {
       "schema": {"$ref": "#/entities/AdminRecord"},
       "description": "Trusted admin role records readable only by the matching user or an existing admin."
+    },
+    "/userPrivacyProfiles/{userId}": {
+      "schema": {"$ref": "#/entities/UserPrivacyProfile"},
+      "description": "Private owner-only consent and 13+ eligibility band record; supports owner deletion."
+    },
+    "/entitlements/{userId}": {
+      "schema": {"$ref": "#/entities/PlayerEntitlements"},
+      "description": "Owner-readable, server-only writable paid entitlement snapshot."
+    },
+    "/purchaseLedger/{txId}": {
+      "schema": {"$ref": "#/entities/PurchaseLedgerRecord"},
+      "description": "Strict backend-only idempotent billing verification and revocation ledger."
     }
   }
 }

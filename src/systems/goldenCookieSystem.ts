@@ -6,7 +6,12 @@ import {
   type GoldenCookieSpawn,
 } from '../data';
 import type {EventBus} from '../core/eventBus';
-import {getBaseCookiesPerSecond, type GameStore} from '../core/gameStore';
+import {
+  getActiveAlchemyMutation,
+  getActiveDimensionDefinition,
+  getBaseCookiesPerSecond,
+  type GameStore,
+} from '../core/gameStore';
 import type {GameSystem} from '../core/system';
 
 let nextGoldenId = 1;
@@ -14,27 +19,44 @@ let nextGoldenId = 1;
 export class GoldenCookieSystem implements GameSystem {
   readonly id = 'golden_cookie';
   private secondsUntilSpawn = 0;
+  private onVaultBreachClaimed?: () => void;
 
   constructor(
     private readonly store: GameStore,
     private readonly events: EventBus,
   ) {}
 
+  setVaultBreachHandler(handler: () => void): void {
+    this.onVaultBreachClaimed = handler;
+  }
+
   init(): void {
     this.scheduleNextSpawn();
   }
 
   private scheduleNextSpawn(): void {
+    const state = this.store.getState();
+    const dim = getActiveDimensionDefinition(state);
+    const mut = getActiveAlchemyMutation(state);
+    const rateMult = Math.max(
+      1,
+      dim.goldenRateMultiplier * (mut?.goldenRateMultiplier ?? 1),
+    );
     const {minSpawnDelaySeconds, maxSpawnDelaySeconds} =
       GAME_CONFIG.goldenCookie;
-    this.secondsUntilSpawn =
+    const baseDelay =
       minSpawnDelaySeconds +
       Math.random() * (maxSpawnDelaySeconds - minSpawnDelaySeconds);
+    this.secondsUntilSpawn = Math.max(12, baseDelay / rateMult);
   }
 
   update(dt: number): void {
     const state = this.store.getState();
     const now = Date.now();
+
+    if (state.activeVaultHeist) {
+      return;
+    }
 
     if (state.activeGoldenCookie) {
       if (now >= state.activeGoldenCookie.expiresAt) {
@@ -50,13 +72,30 @@ export class GoldenCookieSystem implements GameSystem {
     }
   }
 
-  spawnNow(now = Date.now()): GoldenCookieSpawn {
+  spawnNow(
+    now = Date.now(),
+    forcedVariant?: 'classic' | 'vault_breach',
+  ): GoldenCookieSpawn {
+    const state = this.store.getState();
+    const dim = getActiveDimensionDefinition(state);
+    const mut = getActiveAlchemyMutation(state, now);
+    const vaultChance = Math.min(
+      0.65,
+      0.22 * dim.vaultOddsMultiplier * (mut?.vaultOddsMultiplier ?? 1),
+    );
+    const variant: 'classic' | 'vault_breach' =
+      forcedVariant ??
+      (state.lifetimeCookiesBaked >= 200 && Math.random() < vaultChance
+        ? 'vault_breach'
+        : 'classic');
+
     const spawn: GoldenCookieSpawn = {
       id: `golden_${nextGoldenId++}`,
       xPercent: 18 + Math.random() * 64,
       yPercent: 25 + Math.random() * 40,
       spawnedAt: now,
       expiresAt: now + GAME_CONFIG.goldenCookie.lifetimeSeconds * 1000,
+      variant,
     };
     this.store.setGoldenCookie(spawn);
     this.events.emit('golden:spawned', {spawn});
@@ -65,7 +104,19 @@ export class GoldenCookieSystem implements GameSystem {
 
   claim(forcedEffect?: GoldenCookieEffectType): boolean {
     const state = this.store.getState();
-    if (!state.activeGoldenCookie) return false;
+    const active = state.activeGoldenCookie;
+    if (!active) return false;
+
+    if (active.variant === 'vault_breach' && !forcedEffect) {
+      this.store.recordGoldenCookieClaim(undefined, 0);
+      this.events.emit('golden:claimed', {
+        effectType: 'lucky',
+        label: 'Vault Breach! Crack the rival safe in 20s!',
+      });
+      this.onVaultBreachClaimed?.();
+      this.scheduleNextSpawn();
+      return true;
+    }
 
     const now = Date.now();
     const effect = forcedEffect ?? this.rollEffect();

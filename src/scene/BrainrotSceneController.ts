@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GAME_CONFIG} from '../config/gameConfig';
-import {getActiveBuffMultiplier, type GameKernel} from '../core';
+import {
+  getActiveAlchemyMutation,
+  getActiveBuffMultiplier,
+  getActiveDimensionDefinition,
+  type GameKernel,
+} from '../core';
 import {
   BACKGROUND_THEME_BY_ID,
   COOKIE_STYLE_BY_ID,
@@ -9,11 +14,13 @@ import {
   type AppearancePreviewState,
   type BackgroundThemeId,
   type CookieStyleId,
+  type MultiverseDimensionId,
 } from '../data';
 import {
   SpringScalar,
   buildBackgroundThemeWorld,
   buildGiantCookie,
+  buildOrbitingCharmMesh,
   disposeObject3D,
   rebuildGiantCookieVisuals,
   updateBakeryWorld,
@@ -25,9 +32,14 @@ import {PopParticles} from './PopParticles';
 const _ndc = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 const _cursorDummy = new THREE.Object3D();
+const _whiteColor = new THREE.Color('#FFFFFF');
+const _targetTintColor = new THREE.Color('#FFFFFF');
+const _targetEmissiveColor = new THREE.Color('#000000');
+const _goldenEmissiveColor = new THREE.Color('#F59E0B');
 _raycaster.layers.set(1);
 
 const GOLDEN_COLORS = ['#F59E0B', '#FDE047', '#FFFFFF', '#FF6B9D'] as const;
+const HEIST_COLORS = ['#3B82F6', '#60A5FA', '#FACC15', '#FFFFFF'] as const;
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -51,6 +63,9 @@ export class BrainrotSceneController {
   private readonly isSoftwareGl: boolean;
   private readonly maxAniso: number;
   private readonly rig: GiantCookieRig;
+  private readonly charmOrbitGroup: THREE.Group;
+  private charmMeshes: THREE.Group[] = [];
+  private activeCharmKey = '';
   private world: BakeryWorldRig;
   private readonly particles: PopParticles;
   private readonly envTexture: THREE.Texture;
@@ -61,6 +76,7 @@ export class BrainrotSceneController {
 
   private activeCookieStyleId: CookieStyleId;
   private activeBackgroundThemeId: BackgroundThemeId;
+  private activeDimensionId: MultiverseDimensionId;
   private activePreview: AppearancePreviewState | null = null;
   private activeCrumbColors: readonly string[];
   private animationIntensity: AnimationIntensity;
@@ -84,6 +100,10 @@ export class BrainrotSceneController {
   private elapsedSeconds = 0;
   private disposed = false;
   private contextLost = false;
+  private showcaseMode = false;
+  private showcaseOffsetX = 0;
+  private showcaseOffsetY = 0;
+  private showcaseOffsetZ = 0;
 
   private readonly resizeObserver: ResizeObserver;
   private readonly unsubscribers: Array<() => void> = [];
@@ -96,9 +116,10 @@ export class BrainrotSceneController {
     this.isSoftwareGl = detectSoftwareWebGL();
     const initialState = this.kernel.store.getState();
     this.animationIntensity = initialState.settings.animationIntensity;
-    this.activeCookieStyleId = initialState.customization.equippedCookieStyleId;
-    this.activeBackgroundThemeId =
-      initialState.customization.equippedBackgroundThemeId;
+    this.activeDimensionId = initialState.multiverse.activeDimensionId;
+    const effectiveInitial = this.getEffectiveAppearance();
+    this.activeCookieStyleId = effectiveInitial.cookieStyleId;
+    this.activeBackgroundThemeId = effectiveInitial.backgroundThemeId;
     this.activeCrumbColors =
       COOKIE_STYLE_BY_ID[this.activeCookieStyleId].crumbColors;
 
@@ -124,9 +145,16 @@ export class BrainrotSceneController {
     this.container.appendChild(this.renderer.domElement);
 
     const bgDef = BACKGROUND_THEME_BY_ID[this.activeBackgroundThemeId];
+    const dimDef = getActiveDimensionDefinition(initialState);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(bgDef.baseHex);
-    this.scene.fog = new THREE.Fog(bgDef.fogHex, bgDef.fogNear, bgDef.fogFar);
+    this.scene.fog = new THREE.Fog(
+      this.activeDimensionId === 'prime_bakery'
+        ? bgDef.fogHex
+        : dimDef.fogTintHex,
+      bgDef.fogNear,
+      bgDef.fogFar,
+    );
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -172,7 +200,9 @@ export class BrainrotSceneController {
     this.scene.add(this.sunLight);
 
     this.rimLight = new THREE.DirectionalLight(
-      bgDef.rimHex,
+      this.activeDimensionId === 'prime_bakery'
+        ? bgDef.rimHex
+        : dimDef.rimTintHex,
       bgDef.rimIntensity,
     );
     this.rimLight.position.set(-5.0, 3.8, -4.5);
@@ -189,6 +219,11 @@ export class BrainrotSceneController {
     );
     this.rig.root.position.set(0, 0.56, 0);
     this.scene.add(this.rig.root);
+
+    this.charmOrbitGroup = new THREE.Group();
+    this.charmOrbitGroup.name = 'orbiting_charms';
+    this.rig.root.add(this.charmOrbitGroup);
+    this.syncEquippedCharms();
 
     this.particles = new PopParticles();
     this.scene.add(this.particles.mesh);
@@ -209,36 +244,61 @@ export class BrainrotSceneController {
     this.scheduleNextFrame();
   }
 
+  public setShowcaseMode(enabled: boolean): void {
+    this.showcaseMode = enabled;
+  }
+
   private getEffectiveAppearance(): {
     cookieStyleId: CookieStyleId;
     backgroundThemeId: BackgroundThemeId;
+    dimensionId: MultiverseDimensionId;
   } {
-    const custom = this.kernel.store.getState().customization;
+    const state = this.kernel.store.getState();
+    const custom = state.customization;
+    const dim = getActiveDimensionDefinition(state);
+    const dimensionBg =
+      dim.id !== 'prime_bakery' &&
+      custom.equippedBackgroundThemeId === 'cozy_bakery'
+        ? dim.skyboxThemeId
+        : custom.equippedBackgroundThemeId;
+
     return {
       cookieStyleId:
         this.activePreview?.cookieStyleId ?? custom.equippedCookieStyleId,
       backgroundThemeId:
-        this.activePreview?.backgroundThemeId ??
-        custom.equippedBackgroundThemeId,
+        this.activePreview?.backgroundThemeId ?? dimensionBg,
+      dimensionId: dim.id,
     };
   }
 
   private syncAppearance(): void {
-    const {cookieStyleId, backgroundThemeId} = this.getEffectiveAppearance();
+    const {cookieStyleId, backgroundThemeId, dimensionId} =
+      this.getEffectiveAppearance();
     const bgChanged = backgroundThemeId !== this.activeBackgroundThemeId;
     const cookieChanged = cookieStyleId !== this.activeCookieStyleId;
+    const dimChanged = dimensionId !== this.activeDimensionId;
 
-    if (!bgChanged && !cookieChanged) return;
+    if (!bgChanged && !cookieChanged && !dimChanged) return;
 
-    if (bgChanged) {
-      this.scene.remove(this.world.root);
-      disposeObject3D(this.world.root);
+    this.activeDimensionId = dimensionId;
+    const dimDef = getActiveDimensionDefinition(this.kernel.store.getState());
+    const bgDef = BACKGROUND_THEME_BY_ID[backgroundThemeId];
 
-      this.activeBackgroundThemeId = backgroundThemeId;
-      const bgDef = BACKGROUND_THEME_BY_ID[backgroundThemeId];
+    if (bgChanged || dimChanged) {
+      if (bgChanged) {
+        this.scene.remove(this.world.root);
+        disposeObject3D(this.world.root);
+        this.activeBackgroundThemeId = backgroundThemeId;
+        this.world = buildBackgroundThemeWorld(backgroundThemeId);
+        this.scene.add(this.world.root);
+      }
 
       this.scene.background = new THREE.Color(bgDef.baseHex);
-      this.scene.fog = new THREE.Fog(bgDef.fogHex, bgDef.fogNear, bgDef.fogFar);
+      this.scene.fog = new THREE.Fog(
+        dimensionId === 'prime_bakery' ? bgDef.fogHex : dimDef.fogTintHex,
+        bgDef.fogNear,
+        bgDef.fogFar,
+      );
 
       this.hemiLight.color.set(bgDef.hemiSkyHex);
       this.hemiLight.groundColor.set(bgDef.hemiGroundHex);
@@ -247,11 +307,13 @@ export class BrainrotSceneController {
       this.sunLight.color.set(bgDef.keyHex);
       this.sunLight.intensity = bgDef.keyIntensity;
 
-      this.rimLight.color.set(bgDef.rimHex);
-      this.rimLight.intensity = bgDef.rimIntensity;
-
-      this.world = buildBackgroundThemeWorld(backgroundThemeId);
-      this.scene.add(this.world.root);
+      this.rimLight.color.set(
+        dimensionId === 'prime_bakery' ? bgDef.rimHex : dimDef.rimTintHex,
+      );
+      this.rimLight.intensity =
+        dimensionId === 'prime_bakery'
+          ? bgDef.rimIntensity
+          : Math.max(bgDef.rimIntensity, 1.35);
     }
 
     if (cookieChanged || bgChanged) {
@@ -263,6 +325,27 @@ export class BrainrotSceneController {
         cookieStyleId,
         backgroundThemeId,
       );
+    }
+  }
+
+  private syncEquippedCharms(): void {
+    const equipped = this.kernel.store.getState().collection.equippedCharmIds;
+    const key = equipped.join('|');
+    if (key === this.activeCharmKey) return;
+    this.activeCharmKey = key;
+
+    while (this.charmOrbitGroup.children.length > 0) {
+      const child = this.charmOrbitGroup.children[0];
+      this.charmOrbitGroup.remove(child);
+      disposeObject3D(child);
+    }
+    this.charmMeshes = [];
+
+    for (const charmId of equipped) {
+      const mesh = buildOrbitingCharmMesh(charmId);
+      mesh.scale.setScalar(1.08);
+      this.charmOrbitGroup.add(mesh);
+      this.charmMeshes.push(mesh);
     }
   }
 
@@ -283,6 +366,15 @@ export class BrainrotSceneController {
         const pt = hits[0].point;
         const localX = THREE.MathUtils.clamp(pt.x / 0.85, -1, 1);
         const localY = THREE.MathUtils.clamp((pt.y - 0.56) / 0.85, -1, 1);
+        if (this.showcaseMode) {
+          if (this.animationIntensity !== 'reduced') {
+            this.squashSpring.impulse(GAME_CONFIG.animation.tapSquashImpulse * 0.85);
+            this.targetTiltY = THREE.MathUtils.clamp(localX * 0.24, -0.26, 0.26);
+            this.targetTiltX = THREE.MathUtils.clamp(-localY * 0.24, -0.26, 0.26);
+            this.particles.burst(pt.x, pt.y, pt.z, this.activeCrumbColors);
+          }
+          return;
+        }
         this.kernel.triggerTap(event.clientX, event.clientY, localX, localY, {
           x: pt.x,
           y: pt.y,
@@ -292,7 +384,6 @@ export class BrainrotSceneController {
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      // Gentle pointer parallax only when player selects Lively animation mode
       if (this.animationIntensity !== 'lively') return;
       const nx = (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
       const ny = (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
@@ -352,6 +443,40 @@ export class BrainrotSceneController {
     );
 
     this.unsubscribers.push(
+      this.kernel.events.on('heist:lock_cracked', () => {
+        if (this.animationIntensity !== 'reduced') {
+          this.squashSpring.impulse(-4.4);
+          this.particles.burst(0, 0.56, 0.34, HEIST_COLORS);
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.kernel.events.on('alchemy:mutation_started', () => {
+        if (this.animationIntensity !== 'reduced') {
+          this.squashSpring.impulse(-4.2);
+          const mut = getActiveAlchemyMutation(this.kernel.store.getState());
+          const colors = mut
+            ? [mut.tintHex, mut.emissiveHex, '#FFFFFF', '#FDE047']
+            : GOLDEN_COLORS;
+          this.particles.burst(0, 0.56, 0.32, colors);
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.kernel.events.on('collection:charms_equipped', () => {
+        this.syncEquippedCharms();
+      }),
+    );
+
+    this.unsubscribers.push(
+      this.kernel.events.on('multiverse:dimension_changed', () => {
+        this.syncAppearance();
+      }),
+    );
+
+    this.unsubscribers.push(
       this.kernel.events.on('economy:building_purchased', () => {
         if (this.animationIntensity !== 'reduced') {
           this.squashSpring.impulse(-2.4);
@@ -391,6 +516,7 @@ export class BrainrotSceneController {
         this.parallaxTargetX = 0;
         this.parallaxTargetY = 0;
         this.syncAppearance();
+        this.syncEquippedCharms();
       }),
     );
   }
@@ -401,7 +527,6 @@ export class BrainrotSceneController {
     const height = Math.max(1, this.container.clientHeight);
     const aspect = width / height;
 
-    // Keep hero cookie reliably at ~52-58% width on portrait phones and well-framed on desktop
     if (aspect < 0.72) {
       this.camera.fov = GAME_CONFIG.viewport.portraitFov;
       this.camera.position.z = 7.45;
@@ -452,12 +577,15 @@ export class BrainrotSceneController {
     const dt = Math.min(rawDt, GAME_CONFIG.loop.maxDeltaSeconds);
     this.elapsedSeconds += dt;
 
-    this.kernel.update(dt);
+    if (!this.showcaseMode) {
+      this.kernel.update(dt);
+    }
 
     if (!this.contextLost) {
       this.updateCameraParallax(dt);
       this.updateCookieMotion(dt);
       this.updateOrbitingCursors();
+      this.updateOrbitingCharms();
       updateBakeryWorld(
         this.world,
         this.elapsedSeconds,
@@ -472,8 +600,32 @@ export class BrainrotSceneController {
   };
 
   private updateCameraParallax(dt: number): void {
-    const [cx, cy] = GAME_CONFIG.viewport.cameraPosition;
+    const [cx, cy, cz] = GAME_CONFIG.viewport.cameraPosition;
     const [tx, ty, tz] = GAME_CONFIG.viewport.cameraTarget;
+
+    const isWide = this.camera.aspect >= 1.15;
+    const desiredOffsetX = this.showcaseMode ? (isWide ? -0.95 : 0) : 0;
+    const desiredOffsetY = this.showcaseMode ? (isWide ? 0.08 : -0.42) : 0;
+    const desiredOffsetZ = this.showcaseMode ? (isWide ? -0.35 : 0.28) : 0;
+
+    this.showcaseOffsetX = THREE.MathUtils.damp(
+      this.showcaseOffsetX,
+      desiredOffsetX,
+      5.5,
+      dt,
+    );
+    this.showcaseOffsetY = THREE.MathUtils.damp(
+      this.showcaseOffsetY,
+      desiredOffsetY,
+      5.5,
+      dt,
+    );
+    this.showcaseOffsetZ = THREE.MathUtils.damp(
+      this.showcaseOffsetZ,
+      desiredOffsetZ,
+      5.5,
+      dt,
+    );
 
     if (this.animationIntensity === 'lively') {
       const idleX = Math.sin(this.elapsedSeconds * 0.28) * 0.08;
@@ -491,17 +643,25 @@ export class BrainrotSceneController {
         dt,
       );
     } else {
-      // Steady, calm camera in Calm (default) and Reduced Motion modes
       this.parallaxX = THREE.MathUtils.damp(this.parallaxX, 0, 5.5, dt);
       this.parallaxY = THREE.MathUtils.damp(this.parallaxY, 0, 5.5, dt);
     }
 
-    this.camera.position.x = cx + this.parallaxX;
-    this.camera.position.y = cy + this.parallaxY;
-    this.camera.lookAt(tx, ty, tz);
+    this.camera.position.x = cx + this.parallaxX + this.showcaseOffsetX;
+    this.camera.position.y = cy + this.parallaxY + this.showcaseOffsetY;
+    this.camera.position.z = cz + this.showcaseOffsetZ;
+    this.camera.lookAt(
+      tx + this.showcaseOffsetX,
+      ty + this.showcaseOffsetY,
+      tz,
+    );
   }
 
   private updateCookieMotion(dt: number): void {
+    const state = this.kernel.store.getState();
+    const dim = getActiveDimensionDefinition(state);
+    const activeMutation = getActiveAlchemyMutation(state);
+
     const squash = this.squashSpring.step(0, dt);
     const scaleXY = THREE.MathUtils.clamp(1 - squash * 0.42, 0.86, 1.14);
     const scaleZ = THREE.MathUtils.clamp(1 + squash * 0.58, 0.74, 1.24);
@@ -524,40 +684,86 @@ export class BrainrotSceneController {
       dt,
     );
 
+    const lowGravBoost = dim.lowGravitySpin ? 1.8 : 1.0;
+    const glitchJitter =
+      activeMutation?.visualStyle === 'glitch_neon' &&
+      this.animationIntensity !== 'reduced'
+        ? Math.sin(this.elapsedSeconds * 28) * 0.015
+        : 0;
+
     if (this.animationIntensity === 'lively') {
-      const bob = Math.sin(this.elapsedSeconds * 1.8) * 0.045;
+      const bob = Math.sin(this.elapsedSeconds * 1.8) * 0.045 * lowGravBoost;
       this.rig.root.position.y = 0.56 + bob;
-      const idleYaw = Math.sin(this.elapsedSeconds * 0.7) * 0.07;
+      const idleYaw =
+        Math.sin(this.elapsedSeconds * 0.7) * 0.07 * lowGravBoost;
+      const idleRoll = dim.lowGravitySpin
+        ? Math.sin(this.elapsedSeconds * 0.55) * 0.09
+        : 0;
       this.rig.tiltPivot.rotation.set(
-        this.currentTiltX,
+        this.currentTiltX + glitchJitter,
         idleYaw + this.currentTiltY,
-        0,
+        idleRoll,
       );
     } else if (this.animationIntensity === 'calm') {
-      const bob = Math.sin(this.elapsedSeconds * 1.15) * 0.018;
+      const bob = Math.sin(this.elapsedSeconds * 1.15) * 0.018 * lowGravBoost;
       this.rig.root.position.y = 0.56 + bob;
-      const idleYaw = Math.sin(this.elapsedSeconds * 0.45) * 0.032;
+      const idleYaw =
+        Math.sin(this.elapsedSeconds * 0.45) * 0.032 * lowGravBoost;
+      const idleRoll = dim.lowGravitySpin
+        ? Math.sin(this.elapsedSeconds * 0.4) * 0.045
+        : 0;
       this.rig.tiltPivot.rotation.set(
-        this.currentTiltX,
+        this.currentTiltX + glitchJitter * 0.5,
         idleYaw + this.currentTiltY,
-        0,
+        idleRoll,
       );
     } else {
       this.rig.root.position.y = 0.56;
       this.rig.tiltPivot.rotation.set(this.currentTiltX, this.currentTiltY, 0);
     }
 
-    const state = this.kernel.store.getState();
     const hasBuff =
       getActiveBuffMultiplier(state, 'frenzy') > 1 ||
       getActiveBuffMultiplier(state, 'click_frenzy') > 1;
-    const targetEmissive = hasBuff ? 0.24 : 0;
-    this.rig.doughMaterial.emissiveIntensity = THREE.MathUtils.damp(
-      this.rig.doughMaterial.emissiveIntensity,
-      targetEmissive,
-      6,
-      dt,
-    );
+    const hasHeist = Boolean(state.activeVaultHeist);
+
+    if (activeMutation) {
+      _targetTintColor.set(activeMutation.tintHex).lerp(_whiteColor, 0.42);
+      _targetEmissiveColor.set(activeMutation.emissiveHex);
+      this.rig.doughMaterial.color.lerp(_targetTintColor, Math.min(1, dt * 5));
+      this.rig.doughMaterial.emissive.lerp(
+        _targetEmissiveColor,
+        Math.min(1, dt * 5),
+      );
+      const pulse =
+        this.animationIntensity === 'reduced'
+          ? 0.26
+          : 0.24 + Math.sin(this.elapsedSeconds * 3.4) * 0.06;
+      this.rig.doughMaterial.emissiveIntensity = THREE.MathUtils.damp(
+        this.rig.doughMaterial.emissiveIntensity,
+        pulse,
+        6,
+        dt,
+      );
+    } else {
+      this.rig.doughMaterial.color.lerp(_whiteColor, Math.min(1, dt * 5));
+      _targetEmissiveColor.copy(
+        hasHeist
+          ? _targetEmissiveColor.set('#2563EB')
+          : _goldenEmissiveColor,
+      );
+      this.rig.doughMaterial.emissive.lerp(
+        _targetEmissiveColor,
+        Math.min(1, dt * 6),
+      );
+      const targetEmissive = hasHeist ? 0.28 : hasBuff ? 0.24 : 0;
+      this.rig.doughMaterial.emissiveIntensity = THREE.MathUtils.damp(
+        this.rig.doughMaterial.emissiveIntensity,
+        targetEmissive,
+        6,
+        dt,
+      );
+    }
   }
 
   private updateOrbitingCursors(): void {
@@ -595,6 +801,41 @@ export class BrainrotSceneController {
     }
 
     this.rig.cursorMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateOrbitingCharms(): void {
+    this.syncEquippedCharms();
+    const count = this.charmMeshes.length;
+    if (count === 0) return;
+
+    const speed =
+      this.animationIntensity === 'lively'
+        ? 0.62
+        : this.animationIntensity === 'calm'
+          ? 0.28
+          : 0;
+    const radiusX = 1.38;
+    const radiusY = 1.16;
+
+    for (let i = 0; i < count; i++) {
+      const mesh = this.charmMeshes[i];
+      const angle = (i / count) * Math.PI * 2 + this.elapsedSeconds * speed + 0.5;
+      const bob =
+        this.animationIntensity === 'reduced'
+          ? 0
+          : Math.sin(this.elapsedSeconds * 1.9 + i * 2.1) * 0.06;
+      mesh.position.set(
+        Math.cos(angle) * radiusX,
+        Math.sin(angle) * radiusY + bob,
+        0.34 + Math.sin(angle * 2) * 0.14,
+      );
+      if (this.animationIntensity === 'reduced') {
+        mesh.rotation.set(0.15, 0.35 + i * 0.7, 0);
+      } else {
+        mesh.rotation.y = this.elapsedSeconds * 0.95 + i * 1.4;
+        mesh.rotation.x = Math.sin(this.elapsedSeconds * 1.1 + i) * 0.22;
+      }
+    }
   }
 
   dispose(): void {

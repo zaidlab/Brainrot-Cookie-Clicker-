@@ -2,8 +2,13 @@ import {useEffect, useRef, useState} from 'react';
 import {getGameKernel} from '../../core';
 import {BrainrotSceneController} from '../../scene/BrainrotSceneController';
 
-export function GameViewport() {
+interface GameViewportProps {
+  showcaseMode?: boolean;
+}
+
+export function GameViewport({showcaseMode = false}: GameViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<BrainrotSceneController | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -19,21 +24,33 @@ export function GameViewport() {
           lost ? '3D bakery stage paused. Waiting to restore.' : null,
         );
       });
+      controller.setShowcaseMode(showcaseMode);
+      controllerRef.current = controller;
     } catch {
       setWebglError('3D WebGL is unavailable on this device.');
     }
 
     return () => {
+      controllerRef.current = null;
       controller?.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    controllerRef.current?.setShowcaseMode(showcaseMode);
+  }, [showcaseMode]);
 
   return (
     <div className="absolute inset-0">
       <div
         ref={mountRef}
+        data-cookie-stage="true"
         className="h-full w-full cursor-pointer"
-        aria-label="Giant 3D cookie — tap to bake cookies"
+        aria-label={
+          showcaseMode
+            ? 'Live 3D cookie mascot — tap to preview bounce'
+            : 'Giant 3D cookie — tap to bake cookies'
+        }
         role="application"
       />
       {webglError && (

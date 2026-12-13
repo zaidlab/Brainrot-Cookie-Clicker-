@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Factory,
+  Lock,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
   formatRate,
   formatRelativeTime,
   getFactorySnapshot,
+  getFactoryUnlockStatus,
   getFactoryUpgradeCost,
   getGameKernel,
 } from '../../core';
@@ -611,7 +613,9 @@ export function FactoryManagementPanel({
           );
         }
 
+        const unlockStatus = getFactoryUnlockStatus(state, bp);
         const affordable = cash >= bp.purchaseCashCost;
+        const canPurchase = unlockStatus.unlocked && affordable;
         return (
           <div
             key={bp.id}
@@ -641,9 +645,47 @@ export function FactoryManagementPanel({
               {bp.managerModeLabel}
             </p>
 
+            <div className="space-y-1.5 rounded-xl border-2 border-[#3B2114] bg-[#F4E4C8] p-2.5">
+              <p className="font-display text-[11px] font-bold uppercase tracking-wide text-[#5C3118]">
+                Unlock Requirements
+              </p>
+              {unlockStatus.requirements.map((req) => (
+                <div
+                  key={req.id}
+                  className="flex items-center justify-between gap-2 text-xs"
+                >
+                  <span
+                    className={`flex min-w-0 items-center gap-1.5 font-semibold ${
+                      req.met ? 'text-[#0A5A39]' : 'text-[#3B2114]'
+                    }`}
+                  >
+                    {req.met ? (
+                      <CheckCircle2
+                        className="h-3.5 w-3.5 shrink-0 text-[#0F8052]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Lock
+                        className="h-3.5 w-3.5 shrink-0 text-[#8A4F00]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="truncate">{req.label}</span>
+                  </span>
+                  <span
+                    className={`shrink-0 font-mono tabular-nums font-extrabold ${
+                      req.met ? 'text-[#0F8052]' : 'text-[#8A4F00]'
+                    }`}
+                  >
+                    {req.progressText}
+                  </span>
+                </div>
+              ))}
+            </div>
+
             <ActionButton
               variant="buy"
-              disabled={!affordable}
+              disabled={!canPurchase}
               className="w-full"
               onClick={() => {
                 if (kernel.purchaseFactory(bp.id)) {
@@ -651,7 +693,9 @@ export function FactoryManagementPanel({
                 }
               }}
             >
-              Buy {bp.name} ({formatCash(bp.purchaseCashCost)})
+              {unlockStatus.unlocked
+                ? `Buy ${bp.name} (${formatCash(bp.purchaseCashCost)})`
+                : 'Complete Milestones to Unlock'}
             </ActionButton>
           </div>
         );

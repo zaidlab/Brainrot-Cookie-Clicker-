@@ -49,7 +49,15 @@ export class AudioSystem implements GameSystem {
   }
 
   private play(recipe: (ctx: AudioContext) => void): void {
-    if (this.store.getState().settings.muted) return;
+    const settings = this.store.getState().settings;
+    if (settings.muted) return;
+    if (
+      settings.muteInBackground &&
+      typeof document !== 'undefined' &&
+      document.hidden
+    ) {
+      return;
+    }
     const ctx = this.ensureContext();
     if (ctx) recipe(ctx);
   }

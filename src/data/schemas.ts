@@ -78,7 +78,7 @@ export interface GoldenCookieEffectDefinition {
 
 export interface ActiveBuff {
   readonly id: string;
-  readonly type: 'frenzy' | 'click_frenzy';
+  readonly type: 'frenzy' | 'click_frenzy' | 'sponsor_boost';
   readonly label: string;
   readonly multiplier: number;
   readonly startedAt: number;
@@ -91,6 +91,7 @@ export interface GoldenCookieSpawn {
   readonly yPercent: number;
   readonly spawnedAt: number;
   readonly expiresAt: number;
+  readonly variant?: 'classic' | 'vault_breach';
 }
 
 export interface OfflineEarningsReport {
@@ -102,4 +103,5 @@ export interface OfflineEarningsReport {
   readonly factoryUsableCookies?: number;
   readonly factoryWastedCookies?: number;
   readonly factoriesNeedingCare?: number;
+  readonly doubledByAd?: boolean;
 }

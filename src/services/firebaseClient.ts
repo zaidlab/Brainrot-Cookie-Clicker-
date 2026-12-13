@@ -103,10 +103,6 @@ export async function testFirestoreConnection(): Promise<void> {
   }
 }
 
-if (typeof window !== 'undefined') {
-  void testFirestoreConnection();
-}
-
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;

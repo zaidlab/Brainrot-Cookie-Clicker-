@@ -1,4 +1,4 @@
-import {Pause, Play} from 'lucide-react';
+import {Pause, Play, Radio} from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {getGameKernel} from '../../core';
 import {COMPETITOR_SATIRE_HEADLINES} from '../../data';
@@ -15,6 +15,7 @@ export interface TickerItem {
 interface NewsTickerBarProps {
   onOpenCommunity: () => void;
   onOpenNews: () => void;
+  onOpenMorningShow?: () => void;
 }
 
 const ROTATE_INTERVAL_MS = 9500;
@@ -22,9 +23,10 @@ const ROTATE_INTERVAL_MS = 9500;
 export function NewsTickerBar({
   onOpenCommunity,
   onOpenNews,
+  onOpenMorningShow,
 }: NewsTickerBarProps) {
   const state = useGameState();
-  const {approvedQuotes} = useCommunity();
+  const {approvedQuotes, featuredQuote} = useCommunity();
   const kernel = getGameKernel();
 
   const [paused, setPaused] = useState(false);
@@ -36,13 +38,12 @@ export function NewsTickerBar({
   const reducedMotion = state.settings.animationIntensity === 'reduced';
   const enabled = state.settings.newsTickerEnabled;
 
-  // Listen for live gameplay dialogue reactions so fresh events surface immediately.
   useEffect(() => {
     if (!enabled) return;
     return kernel.events.on('dialogue:line_triggered', ({line}) => {
       setLiveDialogue({
         id: `dlg_${line.id}`,
-        source: line.label || 'Bakery Desk',
+        source: `SNN · ${line.label || 'Live Desk'}`,
         text: line.text,
         target: 'news',
       });
@@ -52,19 +53,38 @@ export function NewsTickerBar({
   const rotationPool = useMemo<TickerItem[]>(() => {
     const items: TickerItem[] = [];
 
-    // 1. Recent real bakery events (never fabricated).
-    const recentNews = state.empire.newsLog.slice(0, 5);
+    if (featuredQuote) {
+      items.push({
+        id: `qotd_${featuredQuote.id}`,
+        source: 'SNN Quote of the Day',
+        text: `"${featuredQuote.text}" — ${featuredQuote.publicAuthorName}`,
+        target: 'community',
+      });
+    }
+
+    const recentNews = state.empire.newsLog.slice(0, 6);
     for (const article of recentNews) {
+      const deskLabel =
+        article.desk === 'rivals'
+          ? 'SNN Rivals'
+          : article.desk === 'crew'
+            ? 'SNN Crew'
+            : article.desk === 'market'
+              ? 'SNN Market'
+              : article.desk === 'community'
+                ? 'SNN Awards'
+                : 'SNN Breaking';
       items.push({
         id: `news_${article.id}`,
-        source: 'Bakery News',
+        source: deskLabel,
         text: article.headline,
         target: 'news',
       });
     }
 
-    // 2. Approved player quotes from Firestore with honest attribution.
-    const communitySlice = approvedQuotes.slice(0, 12);
+    const communitySlice = approvedQuotes
+      .filter((q) => q.id !== featuredQuote?.id)
+      .slice(0, 10);
     for (const quote of communitySlice) {
       items.push({
         id: `quote_${quote.id}`,
@@ -74,21 +94,19 @@ export function NewsTickerBar({
       });
     }
 
-    // 3. Clearly labeled fictional competitor satire headlines.
     for (const satire of COMPETITOR_SATIRE_HEADLINES) {
       items.push({
         id: `satire_${satire.id}`,
-        source: satire.label,
+        source: `SNN · ${satire.label}`,
         text: satire.text,
         target: 'news',
       });
     }
 
-    // Interleave community quotes and satire/news so one category never monopolizes.
     if (communitySlice.length > 0 && recentNews.length > 0) {
       const interleaved: TickerItem[] = [];
-      const nonCommunity = items.filter((item) => item.source !== 'Community');
-      const community = items.filter((item) => item.source === 'Community');
+      const nonCommunity = items.filter((item) => item.target !== 'community');
+      const community = items.filter((item) => item.target === 'community');
       const maxLen = Math.max(nonCommunity.length, community.length);
       for (let i = 0; i < maxLen; i++) {
         if (i < nonCommunity.length) interleaved.push(nonCommunity[i]);
@@ -98,7 +116,7 @@ export function NewsTickerBar({
     }
 
     return items;
-  }, [state.empire.newsLog, approvedQuotes]);
+  }, [state.empire.newsLog, approvedQuotes, featuredQuote]);
 
   useEffect(() => {
     if (!enabled || paused || rotationPool.length <= 1) return;
@@ -135,6 +153,7 @@ export function NewsTickerBar({
     liveDialogue ?? rotationPool[cursor % rotationPool.length];
 
   const handleOpenSource = () => {
+    kernel.recordTickerInteraction();
     if (activeItem.target === 'community') {
       onOpenCommunity();
     } else {
@@ -166,6 +185,21 @@ export function NewsTickerBar({
           <span>{activeItem.text}</span>
         </p>
       </button>
+
+      {onOpenMorningShow && (
+        <button
+          type="button"
+          onClick={() => {
+            kernel.recordTickerInteraction();
+            onOpenMorningShow();
+          }}
+          aria-label="Open The Morning Crumb Show daily broadcast digest"
+          className="flex min-h-12 shrink-0 items-center gap-1 rounded-xl px-2 font-display text-[11px] font-bold text-[#5C3118] transition-colors hover:bg-[#F4E4C8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3B2114]"
+        >
+          <Radio className="h-4 w-4" aria-hidden="true" />
+          <span>Show</span>
+        </button>
+      )}
 
       <button
         type="button"
