@@ -8,8 +8,10 @@ import {useIsDesktop} from './ui/hooks/useIsDesktop';
 import {useLiveDocumentTitle} from './ui/hooks/useLiveDocumentTitle';
 import {usePrivacyState} from './ui/hooks/usePrivacyState';
 import {AgeGateScreen} from './ui/shell/AgeGateScreen';
+import {AiDemoStoryModal} from './ui/shell/AiDemoStoryModal';
 import {AppearanceSheet} from './ui/shell/AppearanceSheet';
 import {BottomTabBar, type ShopTabId} from './ui/shell/BottomTabBar';
+import {DesktopDemoBanner} from './ui/shell/DesktopDemoBanner';
 import {EmpireDrawer, type EmpireSectionId} from './ui/shell/EmpireDrawer';
 import {GameHUD} from './ui/shell/GameHUD';
 import {GameViewport} from './ui/shell/GameViewport';
@@ -26,6 +28,16 @@ import {TitleScreenOverlay} from './ui/shell/TitleScreenOverlay';
 import {TownMapSheet} from './ui/shell/TownMapSheet';
 import {VaultHeistOverlay} from './ui/shell/VaultHeistOverlay';
 import {WebPrivacyBanner} from './ui/shell/WebPrivacyBanner';
+
+const DEMO_BANNER_DISMISSED_KEY = 'brainrot_desktop_demo_banner_dismissed';
+
+function readDemoBannerDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(DEMO_BANNER_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const THEME_BG_CLASS: Record<BackgroundThemeId, string> = {
   cozy_bakery: 'bg-[#EAD5B8]',
@@ -60,6 +72,24 @@ export default function App() {
   );
   const [mapOpen, setMapOpen] = useState(false);
   const [morningShowOpen, setMorningShowOpen] = useState(false);
+  const [demoStoryOpen, setDemoStoryOpen] = useState(false);
+  const [demoBannerDismissed, setDemoBannerDismissed] = useState<boolean>(
+    readDemoBannerDismissed,
+  );
+
+  const handleDismissDemoBanner = useCallback(() => {
+    setDemoBannerDismissed(true);
+    try {
+      window.sessionStorage.setItem(DEMO_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage failures in restricted browsing contexts.
+    }
+  }, []);
+
+  const handleOpenDemoStory = useCallback(() => {
+    setSettingsOpen(false);
+    setDemoStoryOpen(true);
+  }, []);
 
   const handleStartPlaying = useCallback(() => {
     setScreenMode('playing');
@@ -184,7 +214,11 @@ export default function App() {
 
   // Desktop keyboard shortcuts (active during gameplay only)
   useEffect(() => {
-    if (privacy.ageBand !== 'eligible_13_plus' || screenMode !== 'playing') {
+    if (
+      privacy.ageBand !== 'eligible_13_plus' ||
+      screenMode !== 'playing' ||
+      demoStoryOpen
+    ) {
       return;
     }
 
@@ -225,7 +259,13 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [privacy.ageBand, screenMode, handleSelectTab, handleOpenEmpire]);
+  }, [
+    privacy.ageBand,
+    screenMode,
+    demoStoryOpen,
+    handleSelectTab,
+    handleOpenEmpire,
+  ]);
 
   // Enforce neutral age gate before any account, social, ad, or store features render.
   if (privacy.ageBand !== 'eligible_13_plus') {
@@ -238,13 +278,23 @@ export default function App() {
   const isPlaying = screenMode === 'playing';
 
   return (
-    <main
-      className={`relative h-full w-full overflow-hidden ${stageBgClass} ${
-        isPlaying && isDesktop
-          ? 'grid grid-cols-[minmax(360px,1.15fr)_minmax(340px,1fr)_minmax(340px,1fr)]'
-          : ''
-      }`}
+    <div
+      className={`flex h-full w-full flex-col overflow-hidden ${stageBgClass}`}
     >
+      {isDesktop && !demoBannerDismissed && (
+        <DesktopDemoBanner
+          onReadMore={handleOpenDemoStory}
+          onDismiss={handleDismissDemoBanner}
+        />
+      )}
+
+      <main
+        className={`relative min-h-0 flex-1 w-full overflow-hidden ${stageBgClass} ${
+          isPlaying && isDesktop
+            ? 'grid grid-cols-[minmax(360px,1.15fr)_minmax(340px,1fr)_minmax(340px,1fr)]'
+            : ''
+        }`}
+      >
       <section
         aria-label={
           isPlaying ? 'Cookie Bakery Stage' : 'Brainrot Cookie Clicker Title Stage'
@@ -422,6 +472,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onOpenAppearance={handleOpenAppearance}
         onOpenModeration={handleOpenModeration}
+        onOpenDemoStory={handleOpenDemoStory}
         onReturnToTitle={isPlaying ? handleReturnToTitle : undefined}
       />
       <StorefrontSheet open={storeOpen} onClose={() => setStoreOpen(false)} />
@@ -439,10 +490,15 @@ export default function App() {
         onOpenCommunity={handleOpenCommunity}
         onOpenCrumbDex={handleOpenCrumbDex}
       />
+      <AiDemoStoryModal
+        open={demoStoryOpen}
+        onClose={() => setDemoStoryOpen(false)}
+      />
       <RewardedAdModal />
       <WebPrivacyBanner
         onOpenPrivacySettings={() => setSettingsOpen(true)}
       />
-    </main>
+      </main>
+    </div>
   );
 }

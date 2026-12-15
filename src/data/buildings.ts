@@ -2,6 +2,11 @@ import {GAME_CONFIG} from '../config/gameConfig';
 import type {BuildingDefinition} from './schemas';
 
 const M = GAME_CONFIG.economy.buildingCostMultiplier;
+const BASE_URL = import.meta.env.BASE_URL ?? '/';
+
+function resolveAssetPath(relativePath: string): string {
+  return `${BASE_URL.endsWith('/') ? BASE_URL : `${BASE_URL}/`}${relativePath.replace(/^\/+/, '')}`;
+}
 
 export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
   {
@@ -14,7 +19,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 0.1,
     iconKey: 'pointer',
     accentColor: '#CC2E4B',
-    imageUrl: '/src/assets/images/building_doomscroll_cursor_1797124794775.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_doomscroll_cursor_1797124794775.jpg',
+    ),
   },
   {
     id: 'sigma_grandma',
@@ -26,7 +33,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 1,
     iconKey: 'chef',
     accentColor: '#C47100',
-    imageUrl: '/src/assets/images/building_sigma_grandma_1797124796651.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_sigma_grandma_1797124796651.jpg',
+    ),
   },
   {
     id: 'ohio_farm',
@@ -38,7 +47,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 8,
     iconKey: 'sprout',
     accentColor: '#0F8052',
-    imageUrl: '/src/assets/images/building_ohio_farm_1797124795609.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_ohio_farm_1797124795609.jpg',
+    ),
   },
   {
     id: 'rizz_mine',
@@ -50,7 +61,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 47,
     iconKey: 'pickaxe',
     accentColor: '#6D4C41',
-    imageUrl: '/src/assets/images/building_rizz_mine_1797124797805.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_rizz_mine_1797124797805.jpg',
+    ),
   },
   {
     id: 'skibidi_factory',
@@ -62,7 +75,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 260,
     iconKey: 'factory',
     accentColor: '#B84A14',
-    imageUrl: '/src/assets/images/building_skibidi_factory_1797124797132.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_skibidi_factory_1797124797132.jpg',
+    ),
   },
   {
     id: 'aura_bank',
@@ -74,7 +89,9 @@ export const BUILDING_DEFINITIONS: readonly BuildingDefinition[] = [
     baseCps: 1_400,
     iconKey: 'landmark',
     accentColor: '#1D62B8',
-    imageUrl: '/src/assets/images/building_aura_bank_1797124797076.jpg',
+    imageUrl: resolveAssetPath(
+      'src/assets/images/building_aura_bank_1797124797076.jpg',
+    ),
   },
   {
     id: 'delulu_temple',

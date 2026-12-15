@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -49,6 +50,7 @@ interface SettingsSheetProps {
   onClose: () => void;
   onOpenAppearance: () => void;
   onOpenModeration: () => void;
+  onOpenDemoStory?: () => void;
   onReturnToTitle?: () => void;
 }
 
@@ -94,6 +96,7 @@ export function SettingsSheet({
   onClose,
   onOpenAppearance,
   onOpenModeration,
+  onOpenDemoStory,
   onReturnToTitle,
 }: SettingsSheetProps) {
   const state = useGameState();
@@ -795,6 +798,17 @@ export function SettingsSheet({
         <AdSlotCard />
 
         <PWAInstallButton />
+
+        {onOpenDemoStory && (
+          <ActionButton
+            variant="secondary"
+            className="w-full"
+            onClick={onOpenDemoStory}
+          >
+            <BookOpen className="h-4 w-4" aria-hidden="true" />
+            About This AI Demo
+          </ActionButton>
+        )}
 
         <div className="pt-1">
           {!confirmReset ? (

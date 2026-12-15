@@ -2,6 +2,8 @@ name: Deploy to GitHub Pages
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -39,10 +41,12 @@ jobs:
           npx eslint firestore.rules
 
       - name: Configure Pages
+        id: pages
         uses: actions/configure-pages@v5
 
       - name: Build production bundle
         env:
+          VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           VITE_AD_PROVIDER: ${{ vars.VITE_AD_PROVIDER }}
           VITE_ADSENSE_CLIENT: ${{ vars.VITE_ADSENSE_CLIENT }}
           VITE_ADSENSE_SLOT: ${{ vars.VITE_ADSENSE_SLOT }}
